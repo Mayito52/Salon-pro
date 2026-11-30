@@ -1,14 +1,20 @@
-const CACHE_NAME = 'salonpro-v2';
+// Subir el número de versión cada vez que se cambien los archivos de la app,
+// para que los teléfonos descarguen la versión nueva.
+const CACHE_NAME = 'salonpro-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './app.css',
+  './calc.js',
   './app.js',
+  './modulos.js',
   './cloud.js',
-  './qr.js',
   './manifest.json',
   './icon.svg'
 ];
+
+// Con internet lento o inestable no se espera más de esto antes de abrir la copia guardada
+const NETWORK_TIMEOUT_MS = 4000;
 
 // Instalación del Service Worker
 self.addEventListener('install', (event) => {
@@ -34,7 +40,8 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Intercepción de peticiones (Network First con fallback a Cache)
+// Red primero (para recibir siempre la versión nueva), con respaldo en caché
+// si no hay conexión o la red tarda demasiado.
 self.addEventListener('fetch', (event) => {
   // Solo interceptar peticiones GET
   if (event.request.method !== 'GET') return;
@@ -44,29 +51,30 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin && url.hostname !== 'www.gstatic.com') return;
 
+  const fromCache = () =>
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      if (event.request.mode === 'navigate') return caches.match('./index.html');
+      return undefined;
+    });
+
+  const network = fetch(event.request).then((response) => {
+    if (response && response.status === 200) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+    }
+    return response;
+  });
+
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NETWORK_TIMEOUT_MS));
+
   event.respondWith(
-    fetch(event.request)
-      .then((networkResponse) => {
-        // Clonar y guardar respuesta fresca en caché
-        if (networkResponse && networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
-        }
-        return networkResponse;
+    Promise.race([network, timeout])
+      .then((response) => {
+        if (response) return response;
+        // La red tardó: se usa la copia guardada; si no hay copia, se sigue esperando a la red
+        return fromCache().then((cached) => cached || network);
       })
-      .catch(() => {
-        // Si no hay red (modo offline en el teléfono), devolver desde caché
-        return caches.match(event.request).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // Si busca la raíz, devolver index.html
-          if (event.request.mode === 'navigate') {
-            return caches.match('./index.html');
-          }
-        });
-      })
+      .catch(() => fromCache().then((cached) => cached || Response.error()))
   );
 });

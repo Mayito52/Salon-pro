@@ -1090,3 +1090,194 @@ body {
   text-decoration: underline;
 }
 .link-btn:hover { color: var(--primary-hover); }
+
+
+/* ================= AJUSTES DE MEJORA ================= */
+.toast.toast-warning { background: #92400e; color: #fffbeb; border-left: 4px solid #f59e0b; }
+
+:focus-visible { outline: 3px solid rgba(157, 91, 120, 0.45); outline-offset: 2px; }
+
+/* Barra de navegación inferior (solo celular) */
+.mobile-bottom-nav { display: none; }
+
+@media (display-mode: standalone) {
+  .btn-mobile-connect { display: none; }
+}
+
+@media (max-width: 760px) {
+  /* Cabecera compacta: marca + estado de la nube en una sola fila */
+  .header-container {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    padding: 0.55rem 1rem;
+    gap: 0.5rem;
+  }
+  .brand-subtitle, .btn-mobile-connect { display: none; }
+  .brand-icon { width: 36px; height: 36px; }
+  .brand-title { font-size: 1.05rem; }
+  .header-actions { flex-wrap: nowrap; }
+  .sync-pill { font-size: 0.68rem; padding: 0.25rem 0.55rem; }
+
+  /* La navegación de arriba se reemplaza por la barra inferior */
+  .main-nav { display: none; }
+  .main-content { margin-top: 1rem; padding: 0 1rem calc(6rem + env(safe-area-inset-bottom)); }
+
+  .mobile-bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 150;
+    background: #ffffff;
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.07);
+    padding: 0.3rem 0.3rem calc(0.3rem + env(safe-area-inset-bottom));
+    gap: 0.15rem;
+  }
+  .mobile-nav-item {
+    flex: 1;
+    min-width: 0;
+    min-height: 52px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.66rem;
+    font-weight: 600;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .mobile-nav-item svg { width: 22px; height: 22px; }
+  .mobile-nav-item.active { color: var(--primary); background: var(--primary-light); }
+
+  /* Los avisos no deben quedar tapados por la barra inferior */
+  .toast-container {
+    left: 1rem;
+    right: 1rem;
+    bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* Beneficio neto en pérdida: tarjeta roja en lugar de verde */
+.stat-profit.highlight.is-loss {
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  border-color: #b91c1c;
+}
+
+/* ================= RONDA 2: COBROS, CIERRE Y CELULAR ================= */
+.nav-badge {
+  background: var(--danger); color: #fff; font-size: 0.62rem; line-height: 1;
+  min-width: 17px; padding: 3px 5px; border-radius: 999px; text-align: center; margin-left: 4px;
+}
+.mobile-nav-item { position: relative; }
+.mobile-nav-item .nav-badge { position: absolute; top: 4px; left: 54%; margin: 0; }
+.nav-badge.hidden { display: none; }
+
+/* Etiquetas de pago */
+.pay-badge {
+  display: inline-block; border: none; border-radius: 999px; padding: 0.25rem 0.65rem;
+  font-size: 0.75rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.pay-ok { background: var(--success-bg); color: var(--success-text); }
+.pay-part { background: var(--warning-bg); color: var(--warning-text); }
+.pay-debt { background: var(--danger-bg); color: var(--danger-text); }
+span.pay-badge { cursor: default; }
+
+/* Cobros pendientes */
+.debt-card { margin-bottom: 0.85rem; padding: 1rem; }
+.debt-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.debt-head h4 { margin: 0; font-size: 1.05rem; }
+.debt-total { display: flex; align-items: center; gap: 0.75rem; font-size: 1.2rem; }
+.debt-job { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-top: 1px solid var(--border-subtle); }
+.debt-job-right { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
+.pay-row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border-subtle); }
+.pay-box { background: var(--bg-subtle); border-radius: var(--radius-md); padding: 0.9rem; }
+.copy-hint {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  background: var(--gold-light); border: 1px dashed var(--gold); border-radius: var(--radius-md);
+  padding: 0.6rem 0.8rem; margin: 0.75rem 0; font-size: 0.85rem;
+}
+.copy-hint.hidden, .hidden { display: none !important; }
+
+/* Cierre de mes */
+.cierre-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rep-card { padding: 1rem 1.1rem; margin-bottom: 0.85rem; }
+.rep-card h4 { margin: 0 0 0.6rem; }
+.rep-row { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border-subtle); }
+.rep-row:last-child { border-bottom: none; }
+.rep-total { font-size: 1.1rem; border-top: 2px solid var(--border-color); margin-top: 0.3rem; padding-top: 0.6rem; }
+
+/* Botón + y menús del celular */
+.fab, .fab-menu, .more-sheet, .sheet-backdrop { display: none; }
+
+@media (max-width: 760px) {
+  .fab {
+    display: flex; align-items: center; justify-content: center;
+    position: fixed; right: 1rem; bottom: calc(5.4rem + env(safe-area-inset-bottom)); z-index: 160;
+    width: 58px; height: 58px; border-radius: 50%; border: none;
+    background: var(--primary); color: #fff; font-size: 2rem; line-height: 1;
+    box-shadow: 0 6px 18px rgba(99, 45, 70, 0.4); cursor: pointer; transition: transform .2s;
+  }
+  .fab.open { transform: rotate(45deg); background: var(--primary-dark); }
+  .sheet-backdrop { display: block; position: fixed; inset: 0; background: rgba(17, 24, 39, 0.4); z-index: 155; }
+  .fab-menu {
+    display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-end;
+    position: fixed; right: 1rem; bottom: calc(9.6rem + env(safe-area-inset-bottom)); z-index: 160;
+  }
+  .fab-menu button {
+    border: none; border-radius: 999px; background: #fff; color: var(--text-main);
+    padding: 0.75rem 1.1rem; font-size: 0.95rem; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.2); min-height: 46px;
+  }
+  .more-sheet {
+    display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; z-index: 160;
+    background: #fff; border-radius: 18px 18px 0 0; padding: 0.75rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgba(0,0,0,.18);
+  }
+  .more-sheet button { border: none; background: none; text-align: left; font-size: 1.05rem; padding: 0.95rem 0.4rem; border-bottom: 1px solid var(--border-subtle); color: var(--text-main); }
+  .more-sheet button:last-child { border-bottom: none; }
+  .fab.hidden, .fab-menu.hidden, .more-sheet.hidden, .sheet-backdrop.hidden { display: none !important; }
+  body:has(.modal-backdrop:not(.hidden)) .fab { display: none; }
+
+  /* Formularios a pantalla completa */
+  .modal-backdrop { padding: 0; align-items: stretch; }
+  .modal, .modal-sm, .modal-md, .modal-lg { max-width: none; max-height: none; height: 100%; border-radius: 0; }
+  #modalConfirm.modal-backdrop { padding: 1rem; align-items: center; }
+  #modalConfirm .modal { height: auto; border-radius: var(--radius-lg); }
+  .modal form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .modal-body { overflow-y: auto; flex: 1; }
+  .modal-footer { position: sticky; bottom: 0; background: #fff; padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
+  .form-control, select.form-control, input.form-control { font-size: 16px; min-height: 46px; }
+  .btn { min-height: 42px; }
+  .form-grid { grid-template-columns: 1fr !important; }
+
+  /* Tablas como tarjetas */
+  .table-cards, .table-cards tbody, .table-cards tr, .table-cards td { display: block; width: 100%; }
+  .table-cards thead { display: none; }
+  .table-cards tr { border: 1px solid var(--border-color); border-radius: var(--radius-md); margin: 0 0 0.7rem; padding: 0.4rem 0.8rem; background: #fff; }
+  .table-cards td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.35rem 0 !important; border: none !important; text-align: right; }
+  .table-cards td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-size: 0.78rem; font-weight: 600; text-align: left; flex-shrink: 0; }
+  .table-cards td[colspan] { display: block; text-align: center; }
+  .table-responsive { overflow-x: visible; }
+  .debt-total { font-size: 1.05rem; }
+}
+
+/* Imprimir el cierre de mes */
+@media print {
+  header, .main-nav, .mobile-bottom-nav, .fab, .fab-menu, .more-sheet, .sheet-backdrop, .no-print, #toastContainer,
+  .tab-pane:not(#tab-cierre), #stockAlertBanner, .modal-backdrop, #authOverlay { display: none !important; }
+  #tab-cierre { display: block !important; }
+  body { background: #fff; }
+  .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
+  .main-content { margin: 0; padding: 0; }
+}

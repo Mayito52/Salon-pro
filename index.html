@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>SalonPro - Contabilidad e Inventario en Onzas</title>
 
   <!-- PWA & MOBILE META TAGS -->
@@ -66,6 +66,14 @@
         <button class="nav-btn" data-tab="gastos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
           <span>Gastos Local</span>
+        </button>
+        <button class="nav-btn" data-tab="cobros">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+          <span>Cobros</span><b class="nav-badge hidden" data-badge="cobros">0</b>
+        </button>
+        <button class="nav-btn" data-tab="cierre">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span>Cierre de Mes</span>
         </button>
         <button class="nav-btn" data-tab="ajustes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
@@ -153,6 +161,24 @@
           <div class="stat-sub">Ingresos - Insumos - Salarios - Gastos</div>
         </div>
 
+        <div class="stat-card stat-income">
+          <div class="stat-header">
+            <span class="stat-label">Cobrado en el periodo</span>
+            <span class="stat-icon">💵</span>
+          </div>
+          <div class="stat-value" id="kpiCollected">$0.00</div>
+          <div class="stat-sub" id="kpiCollectedSub">0 pagos recibidos</div>
+        </div>
+
+        <div class="stat-card stat-expense" style="cursor:pointer" onclick="app.switchTab('cobros')">
+          <div class="stat-header">
+            <span class="stat-label">Por cobrar (total)</span>
+            <span class="stat-icon">⏳</span>
+          </div>
+          <div class="stat-value" id="kpiReceivable">$0.00</div>
+          <div class="stat-sub" id="kpiReceivableSub">Nadie te debe</div>
+        </div>
+
         <div class="stat-card stat-stock">
           <div class="stat-header">
             <span class="stat-label">Valor en Stock</span>
@@ -194,7 +220,7 @@
           </div>
           <div class="card-body p-0">
             <div class="table-responsive">
-              <table class="table" id="recentJobsTable">
+              <table class="table table-cards" id="recentJobsTable">
                 <thead>
                   <tr>
                     <th>Fecha</th>
@@ -218,7 +244,7 @@
           </div>
           <div class="card-body p-0">
             <div class="table-responsive">
-              <table class="table" id="quickStockTable">
+              <table class="table table-cards" id="quickStockTable">
                 <thead>
                   <tr>
                     <th>Producto</th>
@@ -264,7 +290,7 @@
       <!-- TABLA DE TRABAJOS -->
       <div class="card mt-3">
         <div class="table-responsive">
-          <table class="table" id="jobsTable">
+          <table class="table table-cards" id="jobsTable">
             <thead>
               <tr>
                 <th>Fecha</th>
@@ -272,7 +298,8 @@
                 <th>Servicio</th>
                 <th>Estilista</th>
                 <th>Onzas Usadas & Costo</th>
-                <th>Cobrado</th>
+                <th>Precio</th>
+                <th>Pago</th>
                 <th>Salario</th>
                 <th>Ganancia Salón</th>
                 <th>Acciones</th>
@@ -329,7 +356,7 @@
           </div>
         </div>
         <div class="table-responsive">
-          <table class="table" id="purchasesTable">
+          <table class="table table-cards" id="purchasesTable">
             <thead>
               <tr>
                 <th>Fecha</th>
@@ -375,7 +402,7 @@
           <h3>Tabla Consolidada de Stock y Valoración</h3>
         </div>
         <div class="table-responsive">
-          <table class="table" id="inventoryDetailTable">
+          <table class="table table-cards" id="inventoryDetailTable">
             <thead>
               <tr>
                 <th>Producto</th>
@@ -431,7 +458,7 @@
           </div>
         </div>
         <div class="table-responsive">
-          <table class="table" id="expensesTable">
+          <table class="table table-cards" id="expensesTable">
             <thead>
               <tr>
                 <th>Fecha</th>
@@ -463,10 +490,10 @@
             <h3>📱 Uso en Celulares (Android / iPhone)</h3>
           </div>
           <div class="card-body">
-            <p>Puedes usar esta aplicación directamente desde tu celular en cualquier lugar como una app nativa.</p>
+            <p>Instálala en la pantalla de inicio de tu celular y se abrirá como una app normal. Tus datos están en la nube, así que verás lo mismo en cualquier dispositivo.</p>
             <button class="btn btn-primary mt-3" onclick="app.openMobileModal()">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
-              <span>Ver Código QR e Instrucciones de Celular</span>
+              <span>Cómo instalarla en tu celular</span>
             </button>
           </div>
         </div>
@@ -488,7 +515,8 @@
             <h3>Respaldos de Seguridad</h3>
           </div>
           <div class="card-body">
-            <p>Guarda una copia de toda tu contabilidad, compras, inventario y gastos en tu dispositivo.</p>
+            <p>Guarda una copia de toda tu contabilidad, compras, inventario y gastos en tu dispositivo. Aunque todo está en la nube, haz una copia cada semana.</p>
+            <p id="lastBackupText" class="text-sm text-muted mt-2"></p>
             <div class="btn-group mt-3">
               <button class="btn btn-primary" onclick="app.downloadBackup()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -524,7 +552,7 @@
             <h3>Datos de Demostración</h3>
           </div>
           <div class="card-body">
-            <p>Carga ejemplos realistas de peluquería o limpia los datos para empezar de cero.</p>
+            <p>Carga ejemplos para probar la app (solo con la cuenta vacía) o borra todo para empezar de cero. Borrar todo pide confirmación escrita y descarga antes una copia.</p>
             <div class="btn-group mt-3">
               <button class="btn btn-outline-info" onclick="app.loadDemoData()">
                 <span>Cargar Datos de Ejemplo</span>
@@ -554,35 +582,93 @@
       </div>
     </section>
 
+    <!-- COBROS PENDIENTES -->
+    <section id="tab-cobros" class="tab-pane">
+      <div class="section-header">
+        <div>
+          <h2>Cobros pendientes</h2>
+          <p class="text-muted">Lo que las clientas te deben. Registra abonos; se aplican primero a la deuda más antigua.</p>
+        </div>
+        <div class="action-buttons">
+          <button class="btn btn-secondary btn-sm" onclick="app.exportToCSV('cobros')">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="stats-grid mb-3">
+        <div class="stat-card stat-expense"><div class="stat-header"><span class="stat-label">Total por cobrar</span><span class="stat-icon">⏳</span></div>
+          <div class="stat-value" id="cobrosTotal">$0.00</div><div class="stat-sub" id="cobrosClients"></div></div>
+        <div class="stat-card"><div class="stat-header"><span class="stat-label">0 a 7 días</span></div><div class="stat-value" id="cobrosAging1">$0.00</div></div>
+        <div class="stat-card"><div class="stat-header"><span class="stat-label">8 a 30 días</span></div><div class="stat-value text-warning" id="cobrosAging2">$0.00</div></div>
+        <div class="stat-card"><div class="stat-header"><span class="stat-label">Más de 30 días</span></div><div class="stat-value text-danger" id="cobrosAging3">$0.00</div></div>
+      </div>
+      <input type="search" id="cobrosSearch" class="form-control mb-3" placeholder="Buscar clienta…" oninput="app.renderCobros()">
+      <div id="cobrosList"></div>
+    </section>
+
+    <!-- CIERRE DE MES -->
+    <section id="tab-cierre" class="tab-pane">
+      <div class="section-header">
+        <div>
+          <h2 id="cierreTitle">Cierre de mes</h2>
+          <div id="cierreStatus"></div>
+        </div>
+        <div class="period-filter no-print">
+          <label for="cierreMonth">Mes:</label>
+          <select id="cierreMonth" class="form-control" onchange="app.onCierreMonthChange()"></select>
+        </div>
+      </div>
+      <div class="cierre-actions no-print">
+        <button id="btnCloseMonth" class="btn btn-primary" onclick="app.closeMonth()">🔒 Cerrar este mes</button>
+        <button id="btnReopenMonth" class="btn btn-secondary hidden" onclick="app.reopenMonth()">🔓 Reabrir</button>
+        <button class="btn btn-secondary" onclick="app.shareCierre()">Compartir resumen</button>
+        <button class="btn btn-secondary" onclick="app.printCierre()">Imprimir / PDF</button>
+        <button class="btn btn-secondary" onclick="app.exportToCSV('cierre')">CSV</button>
+      </div>
+      <div id="cierreBody" class="mt-3"></div>
+    </section>
+
   </main>
 
   <!-- BARRA DE NAVEGACIÓN INFERIOR PARA TELÉFONOS (MOBILE BOTTOM NAV) -->
   <nav class="mobile-bottom-nav">
     <button class="mobile-nav-item active" data-tab="dashboard">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
       <span>Inicio</span>
     </button>
     <button class="mobile-nav-item" data-tab="trabajos">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
       <span>Trabajos</span>
     </button>
-    <button class="mobile-nav-item" data-tab="compras">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
-      <span>Compras</span>
+    <button class="mobile-nav-item" data-tab="cobros">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+      <span>Cobros</span><b class="nav-badge hidden" data-badge="cobros">0</b>
     </button>
     <button class="mobile-nav-item" data-tab="inventario">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline></svg>
-      <span>Stock (oz)</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg>
+      <span>Stock</span>
     </button>
-    <button class="mobile-nav-item" data-tab="gastos">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-      <span>Gastos</span>
-    </button>
-    <button class="mobile-nav-item" data-tab="ajustes">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+    <button class="mobile-nav-item" data-more="1">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle></svg>
       <span>Más</span>
     </button>
   </nav>
+
+  <!-- BOTÓN FLOTANTE "+" (celular) -->
+  <div id="sheetBackdrop" class="sheet-backdrop hidden"></div>
+  <div id="fabMenu" class="fab-menu hidden">
+    <button data-fab="job">✂️ Nuevo trabajo</button>
+    <button data-fab="expense">🧾 Nuevo gasto</button>
+    <button data-fab="purchase">🧴 Nueva compra</button>
+    <button data-fab="cobro">💵 Cobrar a clienta</button>
+  </div>
+  <button id="fabBtn" class="fab" aria-label="Agregar">+</button>
+
+  <!-- MENÚ "MÁS" (celular) -->
+  <div id="moreSheet" class="more-sheet hidden">
+    <button data-tab="compras">🧴 Compras de químicos</button>
+    <button data-tab="gastos">🧾 Gastos del local</button>
+    <button data-tab="cierre">📅 Cierre de mes</button>
+    <button data-tab="ajustes">⚙️ Ajustes y copias</button>
+  </div>
 
   <!-- ==================== MODALES ==================== -->
 
@@ -594,13 +680,12 @@
         <button class="modal-close" onclick="app.closeModal('modalMobile')">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="text-sm text-muted">Abre la app en tu teléfono y úsala como cualquier aplicación nativa (funciona sin conexión gracias a la tecnología PWA).</p>
-        
+        <p class="text-sm text-muted">Abre esta dirección en el navegador de tu teléfono e instálala como cualquier aplicación (funciona sin conexión y se sincroniza al volver internet).</p>
+
         <div class="qr-container-card mt-3">
-          <div id="qrCodeContainer" class="qr-code-box"></div>
-          <div class="mt-2 text-center">
-            <span class="text-xs text-muted block mb-1">Dirección directa en tu red Wi-Fi:</span>
-            <div class="mobile-url-pill" id="mobileUrlDisplay">http://192.168.1.101:3000</div>
+          <div class="text-center">
+            <span class="text-xs text-muted block mb-1">Dirección de la aplicación:</span>
+            <div class="mobile-url-pill" id="mobileUrlDisplay"></div>
             <button class="btn btn-xs btn-outline mt-1" onclick="app.copyMobileUrl()">📋 Copiar Enlace</button>
           </div>
         </div>
@@ -611,7 +696,7 @@
           <div class="instruction-box mb-2">
             <strong>🤖 Si tienes Android (Google Chrome):</strong>
             <ol class="pl-4 text-xs mt-1">
-              <li>Conecta tu celular a la misma red Wi-Fi y abre la dirección en Chrome (o escanea el código con tu cámara).</li>
+              <li>Abre la dirección en <strong>Chrome</strong> e inicia sesión con tu cuenta.</li>
               <li>Toca el botón que dice <strong>"Instalar aplicación"</strong> o toca los <strong>3 puntos (⋮)</strong> arriba a la derecha.</li>
               <li>Elige <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>. ¡Listo! Se creará el ícono en tu teléfono.</li>
             </ol>
@@ -620,7 +705,7 @@
           <div class="instruction-box">
             <strong>🍎 Si tienes iPhone (Safari):</strong>
             <ol class="pl-4 text-xs mt-1">
-              <li>Abre la dirección en el navegador <strong>Safari</strong> de tu iPhone.</li>
+              <li>Abre la dirección en el navegador <strong>Safari</strong> de tu iPhone e inicia sesión.</li>
               <li>Toca el botón <strong>Compartir</strong> (el cuadrado con la flecha hacia arriba en la barra inferior).</li>
               <li>Baja y selecciona <strong>"Agregar a pantalla de inicio"</strong>. ¡Se abrirá en pantalla completa como una app normal!</li>
             </ol>
@@ -650,15 +735,15 @@
             </div>
             <div class="form-group">
               <label for="jobClient">Nombre de la Clienta *</label>
-              <input type="text" id="jobClient" class="form-control" placeholder="Ej: María López" required>
+              <input type="text" id="jobClient" list="dlClients" autocomplete="off" class="form-control" placeholder="Ej: María López" required>
             </div>
             <div class="form-group">
               <label for="jobService">Servicio / Descripción *</label>
-              <input type="text" id="jobService" class="form-control" placeholder="Ej: Balayage + Matiz + Tratamiento" required>
+              <input type="text" id="jobService" list="dlServices" autocomplete="off" class="form-control" placeholder="Ej: Balayage + Matiz + Tratamiento" required>
             </div>
             <div class="form-group">
               <label for="jobStylist">Peluquero / Estilista</label>
-              <input type="text" id="jobStylist" class="form-control" placeholder="Ej: Laura">
+              <input type="text" id="jobStylist" list="dlStylists" autocomplete="off" class="form-control" placeholder="Ej: Laura">
             </div>
           </div>
 
@@ -678,12 +763,14 @@
             </div>
           </div>
 
+          <div id="jobCopyHint" class="copy-hint hidden"></div>
+
           <!-- SECCIÓN FINANCIERA: COBRO, SALARIO Y MANO DE OBRA -->
           <h4 class="mt-4 mb-2">Desglose Financiero del Trabajo</h4>
           <div class="financial-breakdown-grid">
             <div class="form-group">
               <label for="jobCharge">Total Cobrado a la Clienta ($) *</label>
-              <input type="number" step="0.01" min="0" id="jobCharge" class="form-control form-control-lg font-bold" placeholder="0.00" required oninput="app.calculateJobFinancials()">
+              <input type="number" inputmode="decimal" step="0.01" min="0" id="jobCharge" class="form-control form-control-lg font-bold" placeholder="0.00" required oninput="app.calculateJobFinancials()">
             </div>
             <div class="form-group">
               <label for="jobSalaryType">Forma de Pago al Estilista:</label>
@@ -694,7 +781,7 @@
             </div>
             <div class="form-group">
               <label for="jobSalaryValue">Salario del Estilista ($ o %) *</label>
-              <input type="number" step="0.01" min="0" id="jobSalaryValue" class="form-control" placeholder="0.00" value="0" required oninput="app.calculateJobFinancials()">
+              <input type="number" inputmode="decimal" step="0.01" min="0" id="jobSalaryValue" class="form-control" placeholder="0.00" value="0" required oninput="app.calculateJobFinancials()">
             </div>
           </div>
 
@@ -721,6 +808,34 @@
             </div>
           </div>
 
+          <!-- COBRO: ¿pagó? -->
+          <div class="pay-box mt-3">
+            <h4 class="mb-2">¿La clienta ya pagó?</h4>
+            <div id="jobPayNew">
+              <div class="form-grid">
+                <div class="form-group">
+                  <select id="jobPayMode" class="form-control" onchange="app.onJobPayModeChange()">
+                    <option value="full">Pagó todo</option>
+                    <option value="part">Pagó una parte (abono)</option>
+                    <option value="none">No ha pagado (queda debiendo)</option>
+                  </select>
+                </div>
+                <div class="form-group" id="jobPayAmountWrap">
+                  <input type="number" inputmode="decimal" step="0.01" min="0" id="jobPayAmount" class="form-control" placeholder="¿Cuánto pagó?">
+                </div>
+                <div class="form-group" id="jobPayMethodWrap">
+                  <select id="jobPayMethod" class="form-control">
+                    <option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div id="jobPayEdit" class="hidden">
+              <p class="mb-2"><strong id="jobPayEditText"></strong></p>
+              <small class="text-muted">Los pagos se administran desde la pestaña Cobros o tocando la etiqueta de pago en la lista de trabajos.</small>
+            </div>
+          </div>
+
           <div class="form-group mt-3">
             <label for="jobNotes">Notas adicionales (opcional)</label>
             <textarea id="jobNotes" class="form-control" rows="2" placeholder="Detalles de la fórmula usada, clienta satisfecha, etc."></textarea>
@@ -728,7 +843,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="app.closeModal('modalJob')">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Guardar Trabajo y Actualizar Stock</button>
+          <button type="submit" class="btn btn-primary">Guardar trabajo</button>
         </div>
       </form>
     </div>
@@ -774,18 +889,18 @@
             <!-- MODO A: ONZAS DIRECTAS -->
             <div id="modeTotalOuncesContainer" class="form-group m-0">
               <label for="purchaseTotalOunces">Cantidad Total de Onzas Compradas *</label>
-              <input type="number" step="0.01" min="0.01" id="purchaseTotalOunces" class="form-control" placeholder="Ej: 32 onzas" required oninput="app.calculatePurchaseOunceCost()">
+              <input type="number" inputmode="decimal" step="0.01" min="0.01" id="purchaseTotalOunces" class="form-control" placeholder="Ej: 32 onzas" required oninput="app.calculatePurchaseOunceCost()">
             </div>
 
             <!-- MODO B: POR ENVASES -->
             <div id="modeByPackagesContainer" class="form-grid hidden m-0">
               <div class="form-group">
                 <label for="purchasePackagesCount">Número de Envases</label>
-                <input type="number" step="1" min="1" id="purchasePackagesCount" class="form-control" placeholder="Ej: 2" value="1" oninput="app.calculatePurchaseFromPackages()">
+                <input type="number" inputmode="decimal" step="1" min="1" id="purchasePackagesCount" class="form-control" placeholder="Ej: 2" value="1" oninput="app.calculatePurchaseFromPackages()">
               </div>
               <div class="form-group">
                 <label for="purchaseOuncesPerPackage">Onzas por Envase (oz c/u)</label>
-                <input type="number" step="0.01" min="0.01" id="purchaseOuncesPerPackage" class="form-control" placeholder="Ej: 16" oninput="app.calculatePurchaseFromPackages()">
+                <input type="number" inputmode="decimal" step="0.01" min="0.01" id="purchaseOuncesPerPackage" class="form-control" placeholder="Ej: 16" oninput="app.calculatePurchaseFromPackages()">
               </div>
             </div>
           </div>
@@ -793,7 +908,7 @@
           <!-- PRECIO PAGADO (VARIACIÓN DE PRECIOS) -->
           <div class="form-group">
             <label for="purchaseTotalCost">Precio Total Pagado por esta Compra ($) *</label>
-            <input type="number" step="0.01" min="0.01" id="purchaseTotalCost" class="form-control form-control-lg font-bold" placeholder="0.00" required oninput="app.calculatePurchaseOunceCost()">
+            <input type="number" inputmode="decimal" step="0.01" min="0.01" id="purchaseTotalCost" class="form-control form-control-lg font-bold" placeholder="0.00" required oninput="app.calculatePurchaseOunceCost()">
             <span class="text-muted text-sm">El sistema calcula el costo unitario por onza automáticamente.</span>
           </div>
 
@@ -807,7 +922,7 @@
           <div class="form-grid">
             <div class="form-group">
               <label for="purchaseSupplier">Proveedor / Tienda</label>
-              <input type="text" id="purchaseSupplier" class="form-control" placeholder="Ej: Distribuidora Belleza">
+              <input type="text" id="purchaseSupplier" list="dlSuppliers" autocomplete="off" class="form-control" placeholder="Ej: Distribuidora Belleza">
             </div>
             <div class="form-group">
               <label for="purchaseInvoice">N° Factura / Ticket</label>
@@ -865,17 +980,17 @@
           <div class="form-grid">
             <div class="form-group">
               <label for="productMinStock">Stock Mínimo de Alerta (oz)</label>
-              <input type="number" step="0.1" min="0" id="productMinStock" class="form-control" value="8" required>
+              <input type="number" inputmode="decimal" step="0.1" min="0" id="productMinStock" class="form-control" value="8" required>
             </div>
             <div class="form-group" id="productInitialStockContainer">
               <label for="productInitialStock">Stock Inicial (oz opcional)</label>
-              <input type="number" step="0.1" min="0" id="productInitialStock" class="form-control" value="0" placeholder="0">
+              <input type="number" inputmode="decimal" step="0.1" min="0" id="productInitialStock" class="form-control" value="0" placeholder="0">
             </div>
           </div>
 
           <div class="form-group" id="productInitialCostContainer">
             <label for="productInitialCost">Costo Inicial Estimado ($/oz)</label>
-            <input type="number" step="0.01" min="0" id="productInitialCost" class="form-control" value="0.00" placeholder="0.00">
+            <input type="number" inputmode="decimal" step="0.01" min="0" id="productInitialCost" class="form-control" value="0.00" placeholder="0.00">
           </div>
         </div>
         <div class="modal-footer">
@@ -918,12 +1033,12 @@
 
           <div class="form-group">
             <label for="expenseAmount">Monto Pagado ($) *</label>
-            <input type="number" step="0.01" min="0.01" id="expenseAmount" class="form-control form-control-lg font-bold" placeholder="0.00" required>
+            <input type="number" inputmode="decimal" step="0.01" min="0.01" id="expenseAmount" class="form-control form-control-lg font-bold" placeholder="0.00" required>
           </div>
 
           <div class="form-group">
             <label for="expenseDescription">Concepto / Detalle *</label>
-            <input type="text" id="expenseDescription" class="form-control" placeholder="Ej: Renta del mes, Pago al gestor contable..." required>
+            <input type="text" id="expenseDescription" list="dlExpenses" autocomplete="off" class="form-control" placeholder="Ej: Renta del mes, Pago al gestor contable..." required>
           </div>
 
           <div class="form-grid">
@@ -950,6 +1065,63 @@
       </form>
     </div>
   </div>
+
+  <!-- MODAL: PAGOS / ABONOS -->
+  <div id="modalPayment" class="modal-backdrop hidden">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h3 id="payTitle">Abono</h3>
+        <button class="modal-close" onclick="app.closeModal('modalPayment')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="font-bold text-danger" id="payOwed"></p>
+        <form id="payForm" onsubmit="app.handleSavePayment(event)">
+          <div class="form-grid">
+            <div class="form-group"><label for="payAmount">Monto que paga</label>
+              <input type="number" inputmode="decimal" step="0.01" min="0.01" id="payAmount" class="form-control form-control-lg" required oninput="app.updatePayHint()"></div>
+            <div class="form-group"><label for="payDate">Fecha</label>
+              <input type="date" id="payDate" class="form-control" required></div>
+            <div class="form-group"><label for="payMethod">Método</label>
+              <select id="payMethod" class="form-control"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select></div>
+          </div>
+          <p id="payHint" class="text-sm text-muted"></p>
+          <button type="submit" class="btn btn-primary" style="width:100%">Registrar pago</button>
+        </form>
+        <h4 class="mt-4 mb-2">Pagos registrados</h4>
+        <div id="payHistory"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONTAR / AJUSTAR INVENTARIO -->
+  <div id="modalAdjust" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="adjustTitle">Contar producto</h3>
+        <button class="modal-close" onclick="app.closeModal('modalAdjust')">&times;</button>
+      </div>
+      <form onsubmit="app.handleSaveAdjust(event)">
+        <input type="hidden" id="adjustProductId">
+        <div class="modal-body">
+          <p class="text-muted text-sm" id="adjustCurrent"></p>
+          <div class="form-group"><label for="adjustCounted">Onzas que hay realmente *</label>
+            <input type="number" inputmode="decimal" step="0.1" min="0" id="adjustCounted" class="form-control form-control-lg" required></div>
+          <div class="form-group"><label for="adjustDate">Fecha del conteo</label>
+            <input type="date" id="adjustDate" class="form-control" required></div>
+          <div class="form-group"><label for="adjustNote">Nota (opcional)</label>
+            <input type="text" id="adjustNote" class="form-control" placeholder="Ej: se derramó, conteo del sábado"></div>
+          <p class="text-xs text-muted">La diferencia se anota como faltante o sobrante y aparece en el cierre del mes.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="app.closeModal('modalAdjust')">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar conteo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <datalist id="dlClients"></datalist><datalist id="dlServices"></datalist><datalist id="dlStylists"></datalist>
+  <datalist id="dlSuppliers"></datalist><datalist id="dlExpenses"></datalist>
 
   <!-- MODAL DE CONFIRMACIÓN -->
   <div id="modalConfirm" class="modal-backdrop hidden">
@@ -1010,8 +1182,9 @@
   </div>
 
   <!-- SCRIPTS -->
-  <script src="qr.js"></script>
+  <script src="calc.js"></script>
   <script src="app.js"></script>
+  <script src="modulos.js"></script>
   <script type="module" src="cloud.js"></script>
 </body>
 </html>

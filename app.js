@@ -6,15 +6,52 @@
 // Estado global y configuración por defecto
 const STORAGE_KEY = 'salonpro_accounting_v1';
 
-const DEFAULT_PRODUCTS = [
-  { id: 'prod_perox_10', name: 'Peróxido de 10 Vol', category: 'peroxidos', unit: 'oz', stock: 64, minStock: 16, avgCost: 0.35, totalConsumed: 20 },
-  { id: 'prod_perox_20', name: 'Peróxido de 20 Vol', category: 'peroxidos', unit: 'oz', stock: 80, minStock: 20, avgCost: 0.38, totalConsumed: 45 },
-  { id: 'prod_perox_30', name: 'Peróxido de 30 Vol', category: 'peroxidos', unit: 'oz', stock: 48, minStock: 16, avgCost: 0.40, totalConsumed: 32 },
-  { id: 'prod_decolorante', name: 'Polvo para Decolorar', category: 'decolorantes', unit: 'oz', stock: 35.5, minStock: 12, avgCost: 0.95, totalConsumed: 28 },
-  { id: 'prod_tintes', name: 'Tintes y Coloración', category: 'tintes', unit: 'oz', stock: 45, minStock: 15, avgCost: 1.50, totalConsumed: 38 },
-  { id: 'prod_queratina', name: 'Queratina Brasileña', category: 'alisados', unit: 'oz', stock: 24, minStock: 8, avgCost: 2.20, totalConsumed: 16 },
-  { id: 'prod_tratamientos', name: 'Tratamientos Capilares', category: 'tratamientos', unit: 'oz', stock: 32, minStock: 10, avgCost: 1.10, totalConsumed: 22 }
+// ---- Utilidades de fecha, dinero e identificadores ----
+// Fecha local en formato AAAA-MM-DD (toISOString usa hora UTC y a partir de las 7-8 pm
+// en Cuba devolvería el día siguiente).
+function localISO(d) {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+function todayLocal() { return localISO(new Date()); }
+// Redondeo a centavos (evita arrastrar 0.30000000000000004 a la contabilidad)
+function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+function newId(prefix) {
+  const rnd = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  return `${prefix}_${rnd}`;
+}
+
+const Calc = window.SalonCalc;
+
+// Catálogo inicial. Los productos NO guardan su stock ni su costo promedio: eso se calcula
+// (calc.js) a partir de las compras, los trabajos y los ajustes de inventario. Solo guardan
+// un "saldo inicial" (cero para una cuenta nueva).
+const CATALOG = [
+  ['prod_perox_10', 'Peróxido de 10 Vol', 'peroxidos', 16, 0.35],
+  ['prod_perox_20', 'Peróxido de 20 Vol', 'peroxidos', 20, 0.38],
+  ['prod_perox_30', 'Peróxido de 30 Vol', 'peroxidos', 16, 0.40],
+  ['prod_decolorante', 'Polvo para Decolorar', 'decolorantes', 12, 0.95],
+  ['prod_tintes', 'Tintes y Coloración', 'tintes', 15, 1.50],
+  ['prod_queratina', 'Queratina Brasileña', 'alisados', 8, 2.20],
+  ['prod_tratamientos', 'Tratamientos Capilares', 'tratamientos', 10, 1.10]
 ];
+function makeProducts(demo) {
+  return CATALOG.map(([id, name, category, minStock, cost]) => ({
+    id, name, category, unit: 'oz', minStock,
+    openingStock: demo ? 100 : 0,
+    openingCost: demo ? cost : 0,
+    openingDate: Calc.EPOCH,
+    adjustments: []
+  }));
+}
+const DEFAULT_PRODUCTS = makeProducts(false);
+const DEFAULT_PRODUCT_IDS = new Set(DEFAULT_PRODUCTS.map(p => p.id));
+// Solo para los datos de ejemplo
+const DEMO_PRODUCTS = makeProducts(true);
+const MORE_TABS = ['compras', 'gastos', 'cierre', 'ajustes'];
 
 class SalonApp {
   constructor() {
@@ -110,9 +147,18 @@ class SalonApp {
       expenses: remote.expenses
     };
     this.cloudLoaded = true;
+    const migration = this.normalizeData(this.data);
+    this.recomputeInventory();
     this.applySettingsToUI();
     this.renderAll();
     if (this.pendingSaves === 0) this.setSyncStatus('synced');
+
+    // Datos guardados con el modelo anterior (stock dentro del producto): se convierten y se
+    // guardan, pero solo cuando el servidor ya confirmó los datos (no con una copia vieja).
+    if (migration.length && meta.allServer) {
+      this.saveToStorage();
+      this.offerSampleStockCleanup(migration);
+    }
 
     // Cuenta nueva y confirmada por el servidor: se ofrece subir lo que hubiera en este teléfono
     if (meta.allServer && meta.empty && !this.initialChecked) {
@@ -152,6 +198,8 @@ class SalonApp {
       parsed.purchases = parsed.purchases || [];
       parsed.jobs = parsed.jobs || [];
       parsed.expenses = parsed.expenses || [];
+      const migration = this.normalizeData(parsed);
+      Object.defineProperty(parsed, '__migration', { value: migration, enumerable: false });
       return parsed;
     } catch (e) {
       return null;
@@ -164,7 +212,7 @@ class SalonApp {
       local.jobs.length > 0 ||
       local.purchases.length > 0 ||
       local.expenses.length > 0 ||
-      JSON.stringify(local.products) !== JSON.stringify(DEFAULT_PRODUCTS)
+      local.products.some(p => !DEFAULT_PRODUCT_IDS.has(p.id))
     );
 
     const startFresh = () => {
@@ -177,10 +225,12 @@ class SalonApp {
       const msg = `Encontré datos guardados en este dispositivo (${local.jobs.length} trabajos, ${local.purchases.length} compras, ${local.expenses.length} gastos). ¿Quieres subirlos a la nube?`;
       this.showConfirm(msg, () => {
         this.data = local;
+        this.recomputeInventory();
         this.saveToStorage();
         this.applySettingsToUI();
         this.renderAll();
         this.showToast('Tus datos se subieron a la nube', 'success');
+        this.offerSampleStockCleanup(local.__migration || []);
       }, startFresh);
     } else {
       startFresh();
@@ -336,6 +386,7 @@ class SalonApp {
     const name = document.getElementById('salonNameInput');
     if (cur && document.activeElement !== cur) cur.value = this.data.settings.currency || '$';
     if (name && document.activeElement !== name) name.value = this.data.settings.salonName || '';
+    this.updateBackupInfo();
   }
 
   // ================= ALMACENAMIENTO =================
@@ -345,6 +396,12 @@ class SalonApp {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         this.data = JSON.parse(stored);
+        const migration = this.normalizeData(this.data);
+        this.recomputeInventory();
+        if (migration.length) {
+          this.saveToStorage();
+          setTimeout(() => this.offerSampleStockCleanup(migration), 400);
+        }
       } else {
         // Cargar productos iniciales
         this.data.products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
@@ -356,8 +413,73 @@ class SalonApp {
     }
   }
 
+  // ================= DATOS DERIVADOS (STOCK) Y CIERRES =================
+  // Deja los datos con la forma actual y convierte los productos del modelo anterior.
+  // Devuelve la lista de productos convertidos (vacía si no había nada que convertir).
+  normalizeData(data) {
+    data.settings = Object.assign({}, this.emptyData().settings, data.settings || {});
+    ['products', 'purchases', 'jobs', 'expenses'].forEach(k => { if (!Array.isArray(data[k])) data[k] = []; });
+    return Calc.migrateLegacyProducts(data);
+  }
+
+  // El stock, el costo promedio y lo consumido de cada producto se calculan repasando por fecha
+  // las compras, los trabajos y los ajustes. Se ponen en el producto como propiedades "ocultas"
+  // (no enumerables) para que se puedan leer como siempre (prod.stock) pero NO se guarden en la nube.
+  recomputeInventory() {
+    const st = Calc.inventory(this.data);
+    this.inventoryState = st;
+    this.data.products.forEach(p => {
+      const s = st[p.id] || { stock: 0, avgCost: 0, consumed: 0 };
+      Object.defineProperties(p, {
+        stock: { value: s.stock, writable: true, configurable: true, enumerable: false },
+        avgCost: { value: s.avgCost, writable: true, configurable: true, enumerable: false },
+        totalConsumed: { value: s.consumed, writable: true, configurable: true, enumerable: false }
+      });
+    });
+  }
+
+  // ¿El producto ya se usa? (evita avisos de "stock bajo" para productos que nunca se han comprado)
+  productInUse(p) {
+    if (Number(p.openingStock) > 0 || (p.adjustments || []).length) return true;
+    if (this.data.purchases.some(x => x.productId === p.id)) return true;
+    return !!(this.inventoryState && this.inventoryState[p.id] && this.inventoryState[p.id].consumed > 0);
+  }
+
+  // Si la cuenta traía las existencias de ejemplo que venían con la app, se ofrece ponerlas en cero
+  offerSampleStockCleanup(migration) {
+    if (this.data.settings.sampleStockChecked) return;
+    const samples = (migration || []).filter(m => m.looksLikeSample && m.opening > 0);
+    this.data.settings.sampleStockChecked = true;
+    if (samples.length === 0) { this.saveToStorage(); return; }
+
+    const oz = samples.reduce((a, m) => a + m.opening, 0);
+    const value = samples.reduce((a, m) => a + m.opening * m.openingCost, 0);
+    const cur = this.data.settings.currency || '$';
+    const msg = `Tu inventario trae ${oz.toFixed(1)} oz (unos ${cur}${value.toFixed(2)}) de existencias de ejemplo que venían con la app y no son compras tuyas. ¿Ponerlas en cero? (recomendado: así el valor de tu almacén será real)`;
+    const done = () => { this.saveToStorage(); this.renderAll(); };
+    this.showConfirm(msg, () => {
+      samples.forEach(m => {
+        const p = this.data.products.find(x => x.id === m.id);
+        if (p) { p.openingStock = 0; p.openingCost = 0; }
+      });
+      this.recomputeInventory();
+      done();
+      this.showToast('Existencias de ejemplo puestas en cero', 'success');
+    }, done);
+  }
+
+  // Los meses cerrados no se pueden modificar (hay que reabrirlos en "Cierre de mes")
+  guardClosed(date) {
+    if (date && Calc.isClosed(this.data.settings, date)) {
+      this.showToast(`El mes ${this.monthLabel(String(date).slice(0, 7))} está cerrado. Reábrelo en "Cierre de mes" si necesitas cambiar algo.`, 'warning');
+      return true;
+    }
+    return false;
+  }
+
   // Guarda los cambios: en la nube (Firestore) o, sin nube, en este dispositivo
   saveToStorage() {
+    this.recomputeInventory();
     if (this.cloud) {
       // No se escribe nada hasta haber recibido los datos de la nube, para no pisarlos
       if (!this.cloudLoaded) return;
@@ -388,7 +510,7 @@ class SalonApp {
   // ================= NAVEGACIÓN Y EVENTOS =================
   bindEvents() {
     // Pestañas
-    const navButtons = document.querySelectorAll('.nav-btn');
+    const navButtons = document.querySelectorAll('.nav-btn[data-tab], .mobile-nav-item[data-tab], .more-sheet [data-tab]');
     navButtons.forEach(btn => {
       btn.addEventListener('click', () => {
         const targetTab = btn.getAttribute('data-tab');
@@ -397,12 +519,14 @@ class SalonApp {
     });
 
     // Fechas de hoy por defecto en modales
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = todayLocal();
     const dateInputs = ['jobDate', 'purchaseDate', 'expenseDate'];
     dateInputs.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = todayStr;
     });
+
+    this.bindMobileUI();
 
     // Cerrar modales con ESC
     window.addEventListener('keydown', (e) => {
@@ -414,29 +538,38 @@ class SalonApp {
   }
 
   switchTab(tabId) {
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.nav-btn, .mobile-nav-item').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
 
-    const btn = document.querySelector(`.nav-btn[data-tab="${tabId}"]`);
     const pane = document.getElementById(`tab-${tabId}`);
-
-    if (btn) btn.classList.add('active');
+    document.querySelectorAll(`[data-tab="${tabId}"]`).forEach(b => b.classList.add('active'));
+    const moreBtn = document.querySelector('.mobile-nav-item[data-more]');
+    if (moreBtn) moreBtn.classList.toggle('active', MORE_TABS.includes(tabId));
     if (pane) pane.classList.add('active');
+    this.closeSheets();
+    window.scrollTo({ top: 0 });
 
     if (tabId === 'dashboard') this.renderDashboard();
     if (tabId === 'trabajos') this.renderJobsTable();
     if (tabId === 'compras') this.renderPurchasesTable();
     if (tabId === 'inventario') this.renderInventory();
     if (tabId === 'gastos') this.renderExpenses();
+    if (tabId === 'cobros') this.renderCobros();
+    if (tabId === 'cierre') this.renderCierre();
   }
 
   renderAll() {
+    this.recomputeInventory();
     this.renderDashboard();
     this.renderJobsTable();
     this.renderPurchasesTable();
     this.renderInventory();
     this.renderExpenses();
+    this.renderCobros();
+    this.renderCierre();
     this.checkStockAlerts();
+    this.refreshSuggestions();
+    this.updateBadges();
   }
 
   // ================= GESTIÓN DE PRODUCTOS =================
@@ -499,14 +632,15 @@ class SalonApp {
       const initialCost = parseFloat(document.getElementById('productInitialCost').value) || 0;
 
       const newProd = {
-        id: 'prod_' + Date.now(),
+        id: newId('prod'),
         name: name,
         category: category,
         unit: 'oz',
-        stock: initialStock,
         minStock: minStock,
-        avgCost: initialCost,
-        totalConsumed: 0
+        openingStock: initialStock,
+        openingCost: initialCost,
+        openingDate: todayLocal(),
+        adjustments: []
       };
       this.data.products.push(newProd);
       this.showToast(`Nuevo producto "${name}" agregado con éxito`, 'success');
@@ -571,7 +705,7 @@ class SalonApp {
       const stock = Number(prod.stock || 0);
       const minStock = Number(prod.minStock || 8);
       const avgCost = Number(prod.avgCost || 0);
-      const totalVal = stock * avgCost;
+      const totalVal = Math.max(0, stock) * avgCost;
       const consumed = Number(prod.totalConsumed || 0);
 
       // Nivel de stock
@@ -583,7 +717,9 @@ class SalonApp {
       if (stock <= 0) {
         statusClass = 'stock-danger';
         statusFill = 'stock-danger-fill';
-        statusLabel = '¡Agotado!';
+        statusLabel = stock < 0
+          ? `Faltan ${Math.abs(stock).toFixed(1)} oz (registra la compra)`
+          : '¡Agotado!';
         percent = 5;
       } else if (stock <= minStock) {
         statusClass = 'stock-warn';
@@ -619,6 +755,7 @@ class SalonApp {
         </div>
         <div class="prod-actions">
           <button class="btn btn-sm btn-secondary" style="flex:1;" onclick="app.quickAddPurchase('${prod.id}')">+ Comprar</button>
+          <button class="btn btn-sm btn-outline" title="Corregir la cantidad después de contar" onclick="app.openAdjustModal('${prod.id}')">Contar</button>
           <button class="btn btn-sm btn-outline" onclick="app.openEditProductModal('${prod.id}')">Editar</button>
           <button class="btn btn-sm btn-outline text-danger" title="Eliminar" onclick="app.deleteProduct('${prod.id}')">&times;</button>
         </div>
@@ -636,6 +773,7 @@ class SalonApp {
         <td>${consumed.toFixed(1)} oz</td>
         <td><span class="${statusClass} font-bold">${statusLabel}</span></td>
         <td>
+          <button class="btn btn-xs btn-outline" onclick="app.openAdjustModal('${prod.id}')">Contar</button>
           <button class="btn btn-xs btn-outline" onclick="app.openEditProductModal('${prod.id}')">Editar</button>
           <button class="btn btn-xs btn-outline text-danger" onclick="app.deleteProduct('${prod.id}')">Eliminar</button>
         </td>
@@ -657,7 +795,7 @@ class SalonApp {
   openNewPurchaseModal() {
     document.getElementById('modalPurchaseTitle').textContent = 'Registrar Nueva Compra de Producto';
     document.getElementById('purchaseEditId').value = '';
-    document.getElementById('purchaseDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('purchaseDate').value = todayLocal();
     document.getElementById('purchaseTotalOunces').value = '';
     document.getElementById('purchasePackagesCount').value = '1';
     document.getElementById('purchaseOuncesPerPackage').value = '';
@@ -783,47 +921,30 @@ class SalonApp {
       presentationInfo = `${count} bote(s) de ${ozPer} oz`;
     }
 
-    if (editId) {
-      // Revertir compra previa en stock antes de aplicar la editada
-      const oldPurchase = this.data.purchases.find(p => p.id === editId);
-      if (oldPurchase) {
-        this.revertPurchaseStock(oldPurchase);
-      }
-      const pIndex = this.data.purchases.findIndex(p => p.id === editId);
-      if (pIndex !== -1) {
-        this.data.purchases[pIndex] = {
-          id: editId,
-          date,
-          productId,
-          productName: product.name,
-          presentationInfo,
-          totalOunces,
-          totalCost,
-          costPerOunce,
-          supplier,
-          invoice,
-          notes
-        };
-      }
-      this.applyPurchaseStock(this.data.purchases[pIndex]);
-      this.showToast('Compra actualizada y stock recalculado', 'success');
-    } else {
-      const newPurchase = {
-        id: 'purch_' + Date.now(),
-        date,
-        productId,
-        productName: product.name,
-        presentationInfo,
-        totalOunces,
-        totalCost,
-        costPerOunce,
-        supplier,
-        invoice,
-        notes
-      };
+    const oldPurchase = editId ? this.data.purchases.find(p => p.id === editId) : null;
+    if (this.guardClosed(date) || (oldPurchase && this.guardClosed(oldPurchase.date))) return;
 
-      this.data.purchases.unshift(newPurchase);
-      this.applyPurchaseStock(newPurchase);
+    const record = {
+      id: editId || newId('purch'),
+      date,
+      productId,
+      productName: product.name,
+      presentationInfo,
+      totalOunces,
+      totalCost: round2(totalCost),
+      costPerOunce,
+      supplier,
+      invoice,
+      notes
+    };
+
+    // El stock y el costo promedio se recalculan solos a partir de las compras
+    if (oldPurchase) {
+      const idx = this.data.purchases.findIndex(p => p.id === editId);
+      this.data.purchases[idx] = record;
+      this.showToast('Compra actualizada; el stock y el costo promedio se recalcularon', 'success');
+    } else {
+      this.data.purchases.unshift(record);
       this.showToast(`Compra de ${totalOunces} oz de ${product.name} agregada al stock`, 'success');
     }
 
@@ -835,56 +956,35 @@ class SalonApp {
     this.checkStockAlerts();
   }
 
-  // Recalcular stock y costo promedio ponderado al ingresar compra
-  applyPurchaseStock(purchase) {
-    const product = this.data.products.find(p => p.id === purchase.productId);
-    if (!product) return;
-
-    const currentStock = Math.max(0, Number(product.stock || 0));
-    const currentAvgCost = Number(product.avgCost || 0);
-
-    const newStock = currentStock + purchase.totalOunces;
-
-    // Fórmula del costo promedio ponderado
-    let newAvgCost = currentAvgCost;
-    if (newStock > 0) {
-      newAvgCost = ((currentStock * currentAvgCost) + purchase.totalCost) / newStock;
-    } else {
-      newAvgCost = purchase.costPerOunce;
-    }
-
-    product.stock = newStock;
-    product.avgCost = Number(newAvgCost.toFixed(3));
-  }
-
-  revertPurchaseStock(purchase) {
-    const product = this.data.products.find(p => p.id === purchase.productId);
-    if (!product) return;
-
-    const currentStock = Number(product.stock || 0);
-    const newStock = Math.max(0, currentStock - purchase.totalOunces);
-
-    // Ajustar costo promedio si queda stock
-    if (newStock > 0) {
-      const remainingValue = Math.max(0, (currentStock * product.avgCost) - purchase.totalCost);
-      product.avgCost = Number((remainingValue / newStock).toFixed(3));
-    }
-    product.stock = newStock;
+  openEditPurchaseModal(id) {
+    const p = this.data.purchases.find(x => x.id === id);
+    if (!p) return;
+    this.openNewPurchaseModal();
+    document.getElementById('modalPurchaseTitle').textContent = 'Editar Compra';
+    document.getElementById('purchaseEditId').value = p.id;
+    document.getElementById('purchaseDate').value = p.date;
+    this.renderPurchaseProductOptions(p.productId);
+    document.getElementById('purchaseTotalOunces').value = p.totalOunces;
+    document.getElementById('purchaseTotalCost').value = p.totalCost;
+    document.getElementById('purchaseSupplier').value = p.supplier || '';
+    document.getElementById('purchaseInvoice').value = p.invoice || '';
+    document.getElementById('purchaseNotes').value = p.notes || '';
+    this.calculatePurchaseOunceCost();
   }
 
   deletePurchase(id) {
     const purchase = this.data.purchases.find(p => p.id === id);
     if (!purchase) return;
+    if (this.guardClosed(purchase.date)) return;
 
-    this.showConfirm(`¿Deseas eliminar esta compra de ${purchase.totalOunces} oz de ${purchase.productName}? Se descontarán las onzas del stock.`, () => {
-      this.revertPurchaseStock(purchase);
+    this.showConfirm(`¿Deseas eliminar esta compra de ${purchase.totalOunces} oz de ${purchase.productName}? El stock y el costo promedio se recalcularán.`, () => {
       this.data.purchases = this.data.purchases.filter(p => p.id !== id);
       this.saveToStorage();
       this.renderPurchasesTable();
       this.renderInventory();
       this.renderDashboard();
       this.checkStockAlerts();
-      this.showToast('Compra eliminada y stock ajustado', 'info');
+      this.showToast('Compra eliminada y stock recalculado', 'info');
     });
   }
 
@@ -922,6 +1022,7 @@ class SalonApp {
           ${p.notes ? `<small class="text-muted">${this.escapeHtml(p.notes)}</small>` : ''}
         </td>
         <td>
+          <button class="btn btn-xs btn-outline" onclick="app.openEditPurchaseModal('${p.id}')">Editar</button>
           <button class="btn btn-xs btn-outline text-danger" onclick="app.deletePurchase('${p.id}')">Eliminar</button>
         </td>
       `;
@@ -951,7 +1052,7 @@ class SalonApp {
   openNewJobModal() {
     document.getElementById('modalJobTitle').textContent = 'Registrar Nuevo Trabajo de Peluquería';
     document.getElementById('jobEditId').value = '';
-    document.getElementById('jobDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('jobDate').value = todayLocal();
     document.getElementById('jobClient').value = '';
     document.getElementById('jobService').value = '';
     document.getElementById('jobStylist').value = '';
@@ -963,6 +1064,8 @@ class SalonApp {
     this.currentJobProducts = [];
     this.renderJobProductRows();
     this.calculateJobFinancials();
+    this.setupJobPayment(null);
+    this.hideCopyHint();
     this.openModal('modalJob');
   }
 
@@ -985,7 +1088,19 @@ class SalonApp {
     this.currentJobProducts = (job.consumedProducts || []).map(cp => ({ ...cp }));
     this.renderJobProductRows();
     this.calculateJobFinancials();
+    this.setupJobPayment(job);
+    this.hideCopyHint();
     this.openModal('modalJob');
+  }
+
+  // Costo por onza de una fila: el que ya tenía el trabajo al editarlo (congelado);
+  // si es una fila nueva o se cambió el producto, el costo promedio actual.
+  itemUnitCost(item) {
+    if (item && item.costPerOunce !== undefined && item.costPerOunce !== null) {
+      return Number(item.costPerOunce) || 0;
+    }
+    const prod = this.data.products.find(p => p.id === (item && item.productId));
+    return prod ? Number(prod.avgCost || 0) : 0;
   }
 
   addJobProductRow(productId = '', ounces = 1) {
@@ -1027,7 +1142,7 @@ class SalonApp {
 
     this.currentJobProducts.forEach((item, index) => {
       const prod = this.data.products.find(p => p.id === item.productId);
-      const avgCost = prod ? Number(prod.avgCost || 0) : 0;
+      const avgCost = this.itemUnitCost(item);
       const oz = parseFloat(item.ounces) || 0;
       const rowCost = oz * avgCost;
 
@@ -1066,6 +1181,7 @@ class SalonApp {
   updateJobProductRowProduct(index, newProductId) {
     if (this.currentJobProducts[index]) {
       this.currentJobProducts[index].productId = newProductId;
+      delete this.currentJobProducts[index].costPerOunce; // otro producto: costo actual
       this.renderJobProductRows();
       this.calculateJobFinancials();
     }
@@ -1080,7 +1196,7 @@ class SalonApp {
       const cur = this.data.settings.currency || '$';
       const costBadge = document.querySelectorAll('.job-product-cost-badge')[index];
       if (costBadge && prod) {
-        costBadge.innerHTML = `Costó: <strong>${cur}${(this.currentJobProducts[index].ounces * prod.avgCost).toFixed(2)}</strong>`;
+        costBadge.innerHTML = `Costó: <strong>${cur}${(this.currentJobProducts[index].ounces * this.itemUnitCost(this.currentJobProducts[index])).toFixed(2)}</strong>`;
       }
     }
   }
@@ -1094,23 +1210,24 @@ class SalonApp {
     // Calcular costo de materiales consumidos
     let totalMaterialCost = 0;
     this.currentJobProducts.forEach(item => {
-      const prod = this.data.products.find(p => p.id === item.productId);
       const oz = parseFloat(item.ounces) || 0;
-      if (prod && oz > 0) {
-        totalMaterialCost += (oz * Number(prod.avgCost || 0));
+      if (oz > 0) {
+        totalMaterialCost += oz * this.itemUnitCost(item);
       }
     });
 
     // Calcular salario
     let calculatedSalary = 0;
     if (salaryType === 'percent') {
-      calculatedSalary = (charged * salaryValue) / 100;
+      calculatedSalary = (charged * Math.min(100, Math.max(0, salaryValue))) / 100;
     } else {
-      calculatedSalary = salaryValue;
+      calculatedSalary = Math.max(0, salaryValue);
     }
+    totalMaterialCost = round2(totalMaterialCost);
+    calculatedSalary = round2(calculatedSalary);
 
     // Ganancia / Mano de Obra del Salón
-    const salonProfit = charged - totalMaterialCost - calculatedSalary;
+    const salonProfit = round2(charged - totalMaterialCost - calculatedSalary);
 
     // Actualizar UI
     const materialCostDisplay = document.getElementById('jobTotalMaterialCostDisplay');
@@ -1154,6 +1271,7 @@ class SalonApp {
     }
 
     const financials = this.calculateJobFinancials();
+    financials.charged = round2(financials.charged);
     if (financials.charged <= 0) {
       this.showToast('El cobro a la clienta debe ser mayor a 0', 'danger');
       return;
@@ -1164,64 +1282,71 @@ class SalonApp {
       .filter(item => parseFloat(item.ounces) > 0)
       .map(item => {
         const prod = this.data.products.find(p => p.id === item.productId);
-        const costPerOz = prod ? Number(prod.avgCost || 0) : 0;
+        const costPerOz = this.itemUnitCost(item);
         const oz = parseFloat(item.ounces);
         return {
           productId: item.productId,
-          productName: prod ? prod.name : 'Insumo',
+          productName: prod ? prod.name : (item.productName || 'Insumo'),
           ounces: oz,
           costPerOunce: costPerOz,
-          totalCost: oz * costPerOz
+          totalCost: round2(oz * costPerOz)
         };
       });
 
-    if (editId) {
-      // Revertir consumo de inventario del trabajo previo
-      const oldJob = this.data.jobs.find(j => j.id === editId);
-      if (oldJob) {
-        this.revertJobConsumption(oldJob);
-      }
+    // ---- Pagos de la clienta ----
+    const old = editId ? this.data.jobs.find(j => j.id === editId) : null;
+    if (this.guardClosed(date) || (old && this.guardClosed(old.date))) return;
 
-      const jIndex = this.data.jobs.findIndex(j => j.id === editId);
-      if (jIndex !== -1) {
-        this.data.jobs[jIndex] = {
-          id: editId,
-          date,
-          client,
-          service,
-          stylist,
-          chargedAmount: financials.charged,
-          materialCost: financials.totalMaterialCost,
-          salaryType,
-          salaryInputValue,
-          salaryAmount: financials.calculatedSalary,
-          salonProfit: financials.salonProfit,
-          consumedProducts: consumedProductsDetails,
-          notes
-        };
+    let payments;
+    if (old) {
+      // Al editar se conservan los abonos ya registrados (los trabajos antiguos cuentan como cobrados completos)
+      payments = Array.isArray(old.payments)
+        ? old.payments.map(p => ({ ...p }))
+        : [{ id: newId('pay'), date: old.date, amount: round2(old.chargedAmount), method: '' }];
+      const paid = round2(payments.reduce((a, p) => a + Number(p.amount || 0), 0));
+      if (financials.charged + 0.004 < paid) {
+        this.showToast(`El precio no puede ser menor a lo ya cobrado (${this.data.settings.currency || '$'}${paid.toFixed(2)}). Primero corrige los abonos en la pestaña Cobros.`, 'danger');
+        return;
       }
-      this.applyJobConsumption(this.data.jobs[jIndex]);
+    } else {
+      payments = this.buildNewJobPayments(date, financials.charged);
+      if (!payments) return;
+    }
+
+    const record = {
+      id: editId || newId('job'),
+      date,
+      client,
+      service,
+      stylist,
+      chargedAmount: financials.charged,
+      materialCost: financials.totalMaterialCost,
+      salaryType,
+      salaryInputValue,
+      salaryAmount: financials.calculatedSalary,
+      salonProfit: financials.salonProfit,
+      consumedProducts: consumedProductsDetails,
+      payments,
+      notes
+    };
+
+    // El consumo de onzas se descuenta solo: el stock se calcula a partir de los trabajos
+    if (old) {
+      const idx = this.data.jobs.findIndex(j => j.id === editId);
+      this.data.jobs[idx] = record;
       this.showToast('Trabajo actualizado y consumo de onzas ajustado', 'success');
     } else {
-      const newJob = {
-        id: 'job_' + Date.now(),
-        date,
-        client,
-        service,
-        stylist,
-        chargedAmount: financials.charged,
-        materialCost: financials.totalMaterialCost,
-        salaryType,
-        salaryInputValue,
-        salaryAmount: financials.calculatedSalary,
-        salonProfit: financials.salonProfit,
-        consumedProducts: consumedProductsDetails,
-        notes
-      };
-
-      this.data.jobs.unshift(newJob);
-      this.applyJobConsumption(newJob);
+      this.data.jobs.unshift(record);
       this.showToast(`Trabajo de "${client}" registrado con éxito`, 'success');
+    }
+
+    this.recomputeInventory();
+    const negatives = [...new Set(this.currentJobProducts.map(i => i.productId))]
+      .map(id => this.data.products.find(p => p.id === id))
+      .filter(p => p && Number(p.stock) < 0)
+      .map(p => `${p.name} (${Number(p.stock).toFixed(1)} oz)`);
+    if (negatives.length) {
+      this.showToast(`Atención: gastaste más de lo que tienes registrado de ${negatives.join(', ')}. Registra la compra que falta.`, 'warning');
     }
 
     this.saveToStorage();
@@ -1232,42 +1357,21 @@ class SalonApp {
     this.checkStockAlerts();
   }
 
-  // Descontar onzas del inventario al realizar un trabajo
-  applyJobConsumption(job) {
-    if (!job.consumedProducts) return;
-    job.consumedProducts.forEach(cp => {
-      const product = this.data.products.find(p => p.id === cp.productId);
-      if (product) {
-        product.stock = Math.max(0, Number(product.stock || 0) - cp.ounces);
-        product.totalConsumed = Number(product.totalConsumed || 0) + cp.ounces;
-      }
-    });
-  }
-
-  // Devolver onzas al inventario si se elimina o edita el trabajo
-  revertJobConsumption(job) {
-    if (!job.consumedProducts) return;
-    job.consumedProducts.forEach(cp => {
-      const product = this.data.products.find(p => p.id === cp.productId);
-      if (product) {
-        product.stock = Number(product.stock || 0) + cp.ounces;
-        product.totalConsumed = Math.max(0, Number(product.totalConsumed || 0) - cp.ounces);
-      }
-    });
-  }
-
   deleteJob(id) {
     const job = this.data.jobs.find(j => j.id === id);
     if (!job) return;
+    if (this.guardClosed(job.date)) return;
 
-    this.showConfirm(`¿Deseas eliminar el trabajo de "${job.client}"? Las onzas consumidas volverán al inventario.`, () => {
-      this.revertJobConsumption(job);
+    const hasPayments = Array.isArray(job.payments) && job.payments.length > 0;
+    this.showConfirm(`¿Deseas eliminar el trabajo de "${job.client}"? Las onzas consumidas volverán al inventario.${hasPayments ? ' También se borrarán los pagos registrados de este trabajo.' : ''}`, () => {
       this.data.jobs = this.data.jobs.filter(j => j.id !== id);
       this.saveToStorage();
       this.renderJobsTable();
       this.renderInventory();
       this.renderDashboard();
+      this.renderCobros();
       this.checkStockAlerts();
+      this.updateBadges();
       this.showToast('Trabajo eliminado y stock restaurado', 'info');
     });
   }
@@ -1299,12 +1403,14 @@ class SalonApp {
     let totalMaterial = 0;
     let totalSalaries = 0;
     let totalProfit = 0;
+    let totalPending = 0;
 
     filtered.forEach(job => {
       totalCharged += Number(job.chargedAmount || 0);
       totalMaterial += Number(job.materialCost || 0);
       totalSalaries += Number(job.salaryAmount || 0);
       totalProfit += Number(job.salonProfit || 0);
+      totalPending += Calc.jobBalance(job);
 
       // Desglose de onzas consumidas
       let consumedSummary = '<span class="text-muted text-xs">Sin consumo</span>';
@@ -1325,6 +1431,7 @@ class SalonApp {
           <span class="text-xs text-muted">Costo mat: ${cur}${Number(job.materialCost).toFixed(2)}</span>
         </td>
         <td><strong class="text-primary">${cur}${Number(job.chargedAmount).toFixed(2)}</strong></td>
+        <td>${this.payBadgeHtml(job)}</td>
         <td><span class="text-warning font-bold">${cur}${Number(job.salaryAmount).toFixed(2)}</span></td>
         <td><strong class="${job.salonProfit >= 0 ? 'text-success' : 'text-danger'}">${cur}${Number(job.salonProfit).toFixed(2)}</strong></td>
         <td>
@@ -1338,13 +1445,14 @@ class SalonApp {
     });
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted p-4">No se encontraron trabajos con los filtros actuales.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" class="text-center text-muted p-4">No se encontraron trabajos con los filtros actuales.</td></tr>`;
     }
 
     const summaryEl = document.getElementById('jobsTotalsSummary');
     if (summaryEl) {
       summaryEl.innerHTML = `
-        <span>Total Cobrado: <strong class="text-primary">${cur}${totalCharged.toFixed(2)}</strong></span> | 
+        <span>Facturado: <strong class="text-primary">${cur}${totalCharged.toFixed(2)}</strong></span> |
+        <span>Por cobrar: <strong class="${totalPending > 0.004 ? 'text-danger' : 'text-success'}">${cur}${totalPending.toFixed(2)}</strong></span> | 
         <span>Material: <strong class="text-danger">${cur}${totalMaterial.toFixed(2)}</strong></span> | 
         <span>Salarios: <strong class="text-warning">${cur}${totalSalaries.toFixed(2)}</strong></span> | 
         <span>Ganancia Salón: <strong class="${totalProfit >= 0 ? 'text-success' : 'text-danger'}">${cur}${totalProfit.toFixed(2)}</strong></span>
@@ -1366,7 +1474,7 @@ class SalonApp {
   openNewExpenseModal(preselectedCategory = null) {
     document.getElementById('modalExpenseTitle').textContent = 'Registrar Gasto del Local';
     document.getElementById('expenseEditId').value = '';
-    document.getElementById('expenseDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('expenseDate').value = todayLocal();
     document.getElementById('expenseCategory').value = preselectedCategory || 'local';
     document.getElementById('expenseAmount').value = '';
     document.getElementById('expenseDescription').value = '';
@@ -1407,6 +1515,9 @@ class SalonApp {
       return;
     }
 
+    const oldExp = editId ? this.data.expenses.find(e => e.id === editId) : null;
+    if (this.guardClosed(date) || (oldExp && this.guardClosed(oldExp.date))) return;
+
     if (editId) {
       const idx = this.data.expenses.findIndex(e => e.id === editId);
       if (idx !== -1) {
@@ -1423,7 +1534,7 @@ class SalonApp {
       }
     } else {
       const newExp = {
-        id: 'exp_' + Date.now(),
+        id: newId('exp'),
         date,
         category,
         amount,
@@ -1444,6 +1555,7 @@ class SalonApp {
   deleteExpense(id) {
     const exp = this.data.expenses.find(e => e.id === id);
     if (!exp) return;
+    if (this.guardClosed(exp.date)) return;
 
     this.showConfirm(`¿Deseas eliminar el gasto "${exp.description}" de ${this.data.settings.currency || '$'}${exp.amount}?`, () => {
       this.data.expenses = this.data.expenses.filter(e => e.id !== id);
@@ -1538,25 +1650,21 @@ class SalonApp {
     const period = document.getElementById('dashboardPeriod')?.value || 'month';
     const cur = this.data.settings.currency || '$';
 
+    // Las fechas se guardan como texto AAAA-MM-DD; se comparan como texto para que
+    // la zona horaria no mueva un trabajo al día o al mes equivocado.
+    const now = new Date();
+    const todayStr = localISO(now);
+    const monthStr = todayStr.slice(0, 7);
+    const yearStr = todayStr.slice(0, 4);
+    const prevMonthStr = localISO(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 7);
+
     const dateFilterFn = (itemDate) => {
       if (period === 'all') return true;
-      const d = new Date(itemDate);
-      const now = new Date();
-
-      if (period === 'today') {
-        return d.toDateString() === now.toDateString();
-      }
-      if (period === 'month') {
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      }
-      if (period === 'lastMonth') {
-        const prevMonth = now.getMonth() === 0 ? 11 : now.getMonth() - 1;
-        const prevYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
-        return d.getMonth() === prevMonth && d.getFullYear() === prevYear;
-      }
-      if (period === 'year') {
-        return d.getFullYear() === now.getFullYear();
-      }
+      const s = String(itemDate || '');
+      if (period === 'today') return s === todayStr;
+      if (period === 'month') return s.startsWith(monthStr);
+      if (period === 'lastMonth') return s.startsWith(prevMonthStr);
+      if (period === 'year') return s.startsWith(yearStr);
       return true;
     };
 
@@ -1573,6 +1681,14 @@ class SalonApp {
     // Beneficio Neto Real del Salón en el periodo
     const netProfit = totalIncome - totalMaterialUsed - totalSalaries - totalFixedExpenses;
 
+    // Cobros: lo realmente cobrado en el periodo (por fecha de cada pago) y lo que falta por cobrar
+    let periodCollected = 0;
+    let periodPayCount = 0;
+    this.data.jobs.forEach(j => Calc.jobPayments(j).forEach(p => {
+      if (dateFilterFn(p.date)) { periodCollected += Number(p.amount || 0); periodPayCount++; }
+    }));
+    const rec = Calc.receivables(this.data, todayStr);
+
     // Conteo de onzas gastadas en el periodo
     let totalOuncesUsed = 0;
     periodJobs.forEach(j => {
@@ -1583,7 +1699,7 @@ class SalonApp {
     let totalStockOunces = 0;
     let totalStockValue = 0;
     this.data.products.forEach(p => {
-      const s = Number(p.stock || 0);
+      const s = Math.max(0, Number(p.stock || 0));
       totalStockOunces += s;
       totalStockValue += (s * Number(p.avgCost || 0));
     });
@@ -1605,7 +1721,16 @@ class SalonApp {
     if (elOuncesUsed) elOuncesUsed.textContent = `${totalOuncesUsed.toFixed(1)} oz gastadas`;
     if (elSalaries) elSalaries.textContent = `${cur}${totalSalaries.toFixed(2)}`;
     if (elExpenses) elExpenses.textContent = `${cur}${totalFixedExpenses.toFixed(2)}`;
-    if (elNetProfit) elNetProfit.textContent = `${cur}${netProfit.toFixed(2)}`;
+    if (elNetProfit) {
+      elNetProfit.textContent = `${netProfit < 0 ? '-' : ''}${cur}${Math.abs(netProfit).toFixed(2)}`;
+      const card = elNetProfit.closest('.stat-card');
+      if (card) card.classList.toggle('is-loss', netProfit < 0);
+    }
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('kpiCollected', `${cur}${periodCollected.toFixed(2)}`);
+    setText('kpiCollectedSub', `${periodPayCount} pago(s) recibidos`);
+    setText('kpiReceivable', `${cur}${rec.total.toFixed(2)}`);
+    setText('kpiReceivableSub', rec.clientCount > 0 ? `${rec.clientCount} clienta(s) te deben` : 'Nadie te debe');
     if (elStockValue) elStockValue.textContent = `${cur}${totalStockValue.toFixed(2)}`;
     if (elTotalOunces) elTotalOunces.textContent = `${totalStockOunces.toFixed(1)} oz en stock`;
 
@@ -1683,7 +1808,9 @@ class SalonApp {
           <span>${seg.label}: <strong>${cur}${seg.value.toFixed(1)}</strong> (${pct}%)</span>
         </div>
       `;
-    }).join('');
+    }).join('') + (profit < 0
+      ? `<div class="legend-item text-danger font-bold">⚠️ Este periodo está en pérdida: ${cur}${profit.toFixed(2)}</div>`
+      : '');
   }
 
   // Gráfico de barras de consumo de onzas por producto
@@ -1757,7 +1884,7 @@ class SalonApp {
         const s = Number(p.stock || 0);
         const min = Number(p.minStock || 8);
         const cost = Number(p.avgCost || 0);
-        const val = s * cost;
+        const val = Math.max(0, s) * cost;
         const isLow = s <= min;
         return `
           <tr>
@@ -1776,7 +1903,7 @@ class SalonApp {
   }
 
   checkStockAlerts() {
-    const lowStockProds = this.data.products.filter(p => Number(p.stock || 0) <= Number(p.minStock || 8));
+    const lowStockProds = this.data.products.filter(p => this.productInUse(p) && Number(p.stock || 0) <= Number(p.minStock || 8));
     const banner = document.getElementById('stockAlertBanner');
     const text = document.getElementById('stockAlertText');
 
@@ -1792,87 +1919,128 @@ class SalonApp {
   }
 
   // ================= RESPALDOS Y EXPORTACIONES =================
-  downloadBackup() {
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.data, null, 2));
-    const dlAnchorElem = document.createElement('a');
-    const dateStr = new Date().toISOString().split('T')[0];
-    dlAnchorElem.setAttribute("href", dataStr);
-    dlAnchorElem.setAttribute("download", `salonpro_respaldo_${dateStr}.json`);
-    dlAnchorElem.click();
-    this.showToast('Copia de seguridad descargada con éxito', 'success');
+  // Descarga un archivo (Blob: soporta cualquier carácter, p. ej. "#" en un nombre)
+  downloadFile(filename, mime, content) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  downloadBackup(silent = false) {
+    const dateStr = todayLocal();
+    this.downloadFile(`salonpro_respaldo_${dateStr}.json`, 'application/json', JSON.stringify(this.data, null, 2));
+    this.data.settings.lastBackup = dateStr;
+    this.saveToStorage();
+    this.updateBackupInfo();
+    if (!silent) this.showToast('Copia de seguridad descargada con éxito', 'success');
+  }
+
+  updateBackupInfo() {
+    const el = document.getElementById('lastBackupText');
+    if (!el) return;
+    const last = this.data.settings.lastBackup;
+    if (!last) {
+      el.textContent = 'Aún no has descargado ninguna copia de seguridad.';
+      el.className = 'text-sm font-bold text-danger mt-2';
+      return;
+    }
+    const days = Math.floor((new Date(todayLocal()) - new Date(last)) / 86400000);
+    el.textContent = `Última copia: ${this.formatDate(last)}` + (days > 0 ? ` (hace ${days} día${days === 1 ? '' : 's'})` : ' (hoy)');
+    el.className = 'text-sm mt-2 ' + (days > 14 ? 'font-bold text-danger' : 'text-muted');
   }
 
   restoreBackup(event) {
     const file = event.target.files[0];
+    event.target.value = '';
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const parsed = JSON.parse(e.target.result);
-        if (parsed.products && parsed.purchases && parsed.jobs && parsed.expenses) {
-          parsed.settings = Object.assign({}, this.emptyData().settings, parsed.settings || {});
+        const ok = parsed && ['products', 'purchases', 'jobs', 'expenses'].every(k => Array.isArray(parsed[k]));
+        if (!ok) {
+          this.showToast('El archivo no tiene el formato contable válido de SalonPro', 'danger');
+          return;
+        }
+        const msg = `Esta copia tiene ${parsed.jobs.length} trabajos, ${parsed.purchases.length} compras, ${parsed.expenses.length} gastos y ${parsed.products.length} productos. ` +
+                    `REEMPLAZARÁ todos los datos actuales (también en la nube). ¿Restaurar?`;
+        this.showConfirm(msg, () => {
+          this.normalizeData(parsed);
           this.data = parsed;
+          this.recomputeInventory();
           this.saveToStorage();
           this.applySettingsToUI();
           this.renderAll();
           this.showToast('¡Copia de seguridad restaurada correctamente!', 'success');
-        } else {
-          this.showToast('El archivo no tiene el formato contable válido de SalonPro', 'danger');
-        }
+        });
       } catch (err) {
         this.showToast('Error al procesar el archivo JSON', 'danger');
       }
     };
     reader.readAsText(file);
-    event.target.value = '';
+  }
+
+  // Celda CSV: comillas escapadas y protección contra fórmulas (=, +, -, @) al abrir en Excel
+  csvCell(v) {
+    if (v === null || v === undefined) return '';
+    let str = String(v);
+    if (/^[=+\-@\t\r]/.test(str) && isNaN(Number(str))) str = "'" + str;
+    return /[",;\n\r]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
   }
 
   exportToCSV(type) {
-    let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; // BOM para compatibilidad con Excel
-    const cur = this.data.settings.currency || '$';
+    let header = [];
+    let rows = [];
 
     if (type === 'trabajos') {
-      csvContent += "Fecha,Clienta,Servicio,Estilista,Cobrado,CostoMaterial,Salario,GananciaSalon,ProductosConsumidos\n";
-      this.data.jobs.forEach(j => {
-        const prods = (j.consumedProducts || []).map(cp => `${cp.productName}: ${cp.ounces}oz`).join(' | ');
-        csvContent += `"${j.date}","${j.client}","${j.service}","${j.stylist || ''}",${j.chargedAmount},${j.materialCost},${j.salaryAmount},${j.salonProfit},"${prods}"\n`;
-      });
+      header = ['Fecha', 'Clienta', 'Servicio', 'Estilista', 'Precio', 'Pagado', 'PorCobrar', 'CostoMaterial', 'Salario', 'GananciaSalon', 'ProductosConsumidos'];
+      rows = this.data.jobs.map(j => [j.date, j.client, j.service, j.stylist || '', j.chargedAmount, Calc.jobPaid(j), Calc.jobBalance(j), j.materialCost, j.salaryAmount, j.salonProfit,
+        (j.consumedProducts || []).map(cp => `${cp.productName}: ${cp.ounces}oz`).join(' | ')]);
     } else if (type === 'compras') {
-      csvContent += "Fecha,Producto,Presentacion,TotalOnzas,PrecioTotalPagado,CostoPorOnza,Proveedor,Factura,Notas\n";
-      this.data.purchases.forEach(p => {
-        csvContent += `"${p.date}","${p.productName}","${p.presentationInfo || ''}",${p.totalOunces},${p.totalCost},${p.costPerOunce},"${p.supplier || ''}","${p.invoice || ''}","${p.notes || ''}"\n`;
-      });
+      header = ['Fecha', 'Producto', 'Presentacion', 'TotalOnzas', 'PrecioTotalPagado', 'CostoPorOnza', 'Proveedor', 'Factura', 'Notas'];
+      rows = this.data.purchases.map(p => [p.date, p.productName, p.presentationInfo || '', p.totalOunces, p.totalCost, p.costPerOunce, p.supplier || '', p.invoice || '', p.notes || '']);
     } else if (type === 'gastos') {
-      csvContent += "Fecha,Categoria,Descripcion,MetodoPago,Comprobante,Monto\n";
-      this.data.expenses.forEach(e => {
-        csvContent += `"${e.date}","${this.formatExpenseCategoryName(e.category)}","${e.description}","${e.paymentMethod || ''}","${e.receipt || ''}",${e.amount}\n`;
-      });
+      header = ['Fecha', 'Categoria', 'Descripcion', 'MetodoPago', 'Comprobante', 'Monto'];
+      rows = this.data.expenses.map(e => [e.date, this.formatExpenseCategoryName(e.category), e.description, e.paymentMethod || '', e.receipt || '', e.amount]);
+    } else if (type === 'cobros') {
+      ({ header, rows } = this.csvCobros());
+    } else if (type === 'cierre') {
+      ({ header, rows } = this.csvCierre());
     } else if (type === 'inventario') {
-      csvContent += "Producto,Categoria,StockActualOnzas,StockMinimoAlerta,CostoPromedioPorOnza,ValorTotalAlmacen,TotalOnzasConsumidas\n";
-      this.data.products.forEach(p => {
-        const val = (p.stock || 0) * (p.avgCost || 0);
-        csvContent += `"${p.name}","${this.formatCategoryName(p.category)}",${p.stock},${p.minStock},${p.avgCost},${val.toFixed(2)},${p.totalConsumed || 0}\n`;
-      });
+      header = ['Producto', 'Categoria', 'StockActualOnzas', 'StockMinimoAlerta', 'CostoPromedioPorOnza', 'ValorTotalAlmacen', 'TotalOnzasConsumidas'];
+      rows = this.data.products.map(p => [p.name, this.formatCategoryName(p.category), p.stock, p.minStock, p.avgCost,
+        (Math.max(0, p.stock || 0) * (p.avgCost || 0)).toFixed(2), p.totalConsumed || 0]);
+    } else {
+      return;
     }
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `salon_${type}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const lines = [header, ...rows].map(r => r.map(c => this.csvCell(c)).join(','));
+    // BOM ﻿ para que Excel respete las tildes
+    this.downloadFile(`salon_${type}_${todayLocal()}.csv`, 'text/csv;charset=utf-8', '﻿' + lines.join('\r\n'));
     this.showToast(`Archivo CSV de ${type} descargado para Excel`, 'success');
   }
 
   loadDemoData() {
-    this.showConfirm('¿Cargar datos de ejemplo realistas de peluquería? Se complementarán con tus datos.', () => {
+    // Los datos de ejemplo no deben mezclarse con la contabilidad real
+    if (this.data.jobs.length || this.data.purchases.length || this.data.expenses.length) {
+      this.showToast('Los datos de ejemplo solo se cargan con la cuenta sin movimientos, para no mezclarlos con tu contabilidad real.', 'warning');
+      return;
+    }
+
+    this.showConfirm('¿Cargar datos de ejemplo? Se usarán productos y movimientos de mentira para que veas cómo funciona. Luego podrás borrarlos con "Borrar Todo".', () => {
       const today = new Date();
+      this.data.products = JSON.parse(JSON.stringify(DEMO_PRODUCTS));
       const fmt = (daysAgo) => {
         const d = new Date(today);
         d.setDate(d.getDate() - daysAgo);
-        return d.toISOString().split('T')[0];
+        return localISO(d);
       };
 
       // Compras de ejemplo
@@ -1938,6 +2106,7 @@ class SalonApp {
             { productId: 'prod_tintes', productName: 'Tintes y Coloración', ounces: 2.0, costPerOunce: 1.50, totalCost: 3.00 },
             { productId: 'prod_tratamientos', productName: 'Tratamientos Capilares', ounces: 1.2, costPerOunce: 1.10, totalCost: 1.36 }
           ],
+          payments: [{ id: 'pay_demo_1', date: fmt(3), amount: 95.00, method: 'Efectivo' }],
           notes: 'Clienta encantada con el matizado ceniza.'
         },
         {
@@ -1955,6 +2124,7 @@ class SalonApp {
           consumedProducts: [
             { productId: 'prod_queratina', productName: 'Queratina Brasileña', ounces: 4.0, costPerOunce: 2.20, totalCost: 8.80 }
           ],
+          payments: [{ id: 'pay_demo_2', date: fmt(2), amount: 30.00, method: 'Transferencia' }],
           notes: 'Cabello largo y con volumen.'
         },
         {
@@ -1974,7 +2144,40 @@ class SalonApp {
             { productId: 'prod_tintes', productName: 'Tintes y Coloración', ounces: 2.0, costPerOunce: 1.50, totalCost: 3.00 },
             { productId: 'prod_tratamientos', productName: 'Tratamientos Capilares', ounces: 1.0, costPerOunce: 1.10, totalCost: 1.09 }
           ],
+          payments: [],
           notes: 'Color castaño medio 5.1'
+        },
+        {
+          id: 'job_demo_4',
+          date: fmt(38),
+          client: 'Beatriz Soler',
+          service: 'Corte y Peinado',
+          stylist: 'Ana',
+          chargedAmount: 30.00,
+          materialCost: 0,
+          salaryType: 'percent',
+          salaryInputValue: 40,
+          salaryAmount: 12.00,
+          salonProfit: 18.00,
+          consumedProducts: [],
+          payments: [{ id: 'pay_demo_4', date: fmt(38), amount: 30.00, method: 'Efectivo' }],
+          notes: ''
+        },
+        {
+          id: 'job_demo_5',
+          date: fmt(34),
+          client: 'Lucía Ramos',
+          service: 'Tinte completo',
+          stylist: 'Laura',
+          chargedAmount: 60.00,
+          materialCost: 5.00,
+          salaryType: 'percent',
+          salaryInputValue: 35,
+          salaryAmount: 21.00,
+          salonProfit: 34.00,
+          consumedProducts: [{ productId: 'prod_tintes', productName: 'Tintes y Coloración', ounces: 3.0, costPerOunce: 1.50, totalCost: 4.50 }],
+          payments: [{ id: 'pay_demo_5', date: fmt(34), amount: 20.00, method: 'Efectivo' }],
+          notes: 'Quedó debiendo el resto'
         }
       ];
 
@@ -2026,11 +2229,18 @@ class SalonApp {
   }
 
   clearAllData() {
-    this.showConfirm('⚠️ ATENCIÓN: ¿Seguro que deseas borrar todos los trabajos, compras y gastos? Empezarás de cero en blanco.', () => {
+    this.showConfirm('⚠️ ATENCIÓN: se borrarán TODOS los trabajos, compras y gastos, también en la nube y en tus otros dispositivos. Antes se descargará una copia de seguridad automática. ¿Continuar?', () => {
+      const word = window.prompt('Para confirmar, escribe BORRAR (en mayúsculas):');
+      if (word === null || word.trim() !== 'BORRAR') {
+        this.showToast('No se borró nada', 'info');
+        return;
+      }
+      this.downloadBackup(true);
       this.data = {
         settings: {
           currency: '$',
-          salonName: 'Mi Salón de Peluquería'
+          salonName: 'Mi Salón de Peluquería',
+          sampleStockChecked: true
         },
         products: JSON.parse(JSON.stringify(DEFAULT_PRODUCTS)),
         purchases: [],
@@ -2056,6 +2266,27 @@ class SalonApp {
     this.data.settings.salonName = name.trim() || 'Mi Salón';
     this.saveToStorage();
     this.showToast('Nombre del salón guardado', 'info');
+  }
+
+  // ================= INSTALAR EN EL CELULAR =================
+  getAppUrl() {
+    return location.origin + location.pathname.replace(/index\.html$/, '');
+  }
+
+  openMobileModal() {
+    const el = document.getElementById('mobileUrlDisplay');
+    if (el) el.textContent = this.getAppUrl();
+    this.openModal('modalMobile');
+  }
+
+  async copyMobileUrl() {
+    const url = this.getAppUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      this.showToast('Enlace copiado', 'success');
+    } catch (e) {
+      window.prompt('Copia el enlace:', url);
+    }
   }
 
   // ================= MODAL HELPERS =================
@@ -2094,6 +2325,9 @@ class SalonApp {
     const container = document.getElementById('toastContainer');
     if (!container) return;
 
+    // Máximo 3 avisos a la vez (el más viejo se retira) para no tapar la pantalla
+    while (container.children.length >= 3) container.firstElementChild.remove();
+
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     toast.innerHTML = `<span>${this.escapeHtml(message)}</span>`;
@@ -2127,7 +2361,7 @@ class SalonApp {
       shampoo: 'Shampoo / Lavado',
       otros: 'Otros Insumos'
     };
-    return map[cat] || cat || 'General';
+    return map[cat] || this.escapeHtml(cat) || 'General';
   }
 
   formatExpenseCategoryName(cat) {
@@ -2141,7 +2375,7 @@ class SalonApp {
       mantenimiento: 'Mantenimiento',
       otros: 'Otros Gastos'
     };
-    return map[cat] || cat || 'Gastos';
+    return map[cat] || this.escapeHtml(cat) || 'Gastos';
   }
 
   escapeHtml(str) {
