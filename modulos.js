@@ -246,9 +246,8 @@
         this.ensurePayments(job);
         job.payments.push({ id: newId('pay'), date, amount: part.amount, method });
       });
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: `Abono de ${money(this, amount)} guardado en la nube` });
       this.renderAll();
-      this.showToast(`Abono de ${money(this, amount)} registrado`, 'success');
       if (round2(this.payTotal - amount) <= 0.004) this.closeModal('modalPayment');
       else this.refreshPaymentModal(true);
     },
@@ -367,9 +366,8 @@
         const s = this.data.settings;
         s.closedMonths = Object.assign({}, s.closedMonths || {});
         s.closedMonths[ym] = { at: todayLocal(), ventas: r.ventas, neto: r.neto, porCobrar: r.porCobrarCierre };
-        this.saveToStorage();
+        this.saveToStorage({ successMessage: `${this.monthLabel(ym)} cerrado` });
         this.renderCierre();
-        this.showToast(`${this.monthLabel(ym)} cerrado`, 'success');
       });
     },
 
@@ -379,9 +377,8 @@
         const s = this.data.settings;
         s.closedMonths = Object.assign({}, s.closedMonths || {});
         delete s.closedMonths[ym];
-        this.saveToStorage();
+        this.saveToStorage({ successMessage: `${this.monthLabel(ym)} reabierto`, successType: 'info' });
         this.renderCierre();
-        this.showToast(`${this.monthLabel(ym)} reabierto`, 'info');
       });
     },
 
@@ -448,10 +445,9 @@
       if (Math.abs(delta) < 0.005) { this.showToast('No hay diferencia, el stock ya coincide', 'info'); this.closeModal('modalAdjust'); return; }
       p.adjustments = p.adjustments || [];
       p.adjustments.push({ id: newId('adj'), date, delta, unitCost: st.avgCost, note: $('adjustNote').value.trim() });
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: `${p.name}: ${delta > 0 ? 'sobraban' : 'faltaban'} ${Math.abs(delta).toFixed(1)} oz; stock corregido` });
       this.renderAll();
       this.closeModal('modalAdjust');
-      this.showToast(`${p.name}: ${delta > 0 ? 'sobraban' : 'faltaban'} ${Math.abs(delta).toFixed(1)} oz; stock corregido`, 'success');
     },
 
     // ---------------------------------------------------------------- SUGERENCIAS (autocompletar)

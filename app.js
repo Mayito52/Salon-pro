@@ -5,6 +5,113 @@
 
 // Estado global y configuración por defecto
 const STORAGE_KEY = 'salonpro_accounting_v1';
+const SAFETY_BACKUP_KEY = 'salonpro_local_backup_v1';
+const PENDING_SYNC_KEY = 'salonpro_pending_sync_v1';
+const DATA_COLS = ['products', 'purchases', 'jobs', 'expenses'];
+
+function cloneData(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function stableJSON(v) {
+  if (Array.isArray(v)) return '[' + v.map(stableJSON).join(',') + ']';
+  if (v && typeof v === 'object') {
+    return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableJSON(v[k])).join(',') + '}';
+  }
+  return JSON.stringify(v);
+}
+
+function emptyPendingOps(uid) {
+  return {
+    uid: uid || null,
+    savedAt: null,
+    errorCode: '',
+    errorMessage: '',
+    upserts: { products: {}, purchases: {}, jobs: {}, expenses: {} },
+    deletes: { products: [], purchases: [], jobs: [], expenses: [] },
+    settingsChanged: false,
+    settings: null
+  };
+}
+
+function countPendingChanges(ops) {
+  if (!ops) return 0;
+  let total = ops.settingsChanged ? 1 : 0;
+  DATA_COLS.forEach(col => {
+    total += Object.keys((ops.upserts && ops.upserts[col]) || {}).length;
+    total += ((ops.deletes && ops.deletes[col]) || []).length;
+  });
+  return total;
+}
+
+function computePendingOps(uid, baseData, currentData, meta = {}) {
+  const ops = emptyPendingOps(uid);
+  ops.savedAt = new Date().toISOString();
+  ops.errorCode = meta.errorCode || '';
+  ops.errorMessage = meta.errorMessage || '';
+  const base = baseData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [] };
+  const curr = currentData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [] };
+
+  DATA_COLS.forEach(col => {
+    const baseMap = new Map();
+    (base[col] || []).forEach(it => { if (it && it.id) baseMap.set(it.id, cloneData(it)); });
+    const seen = new Set();
+
+    (curr[col] || []).forEach(it => {
+      if (!it || !it.id) return;
+      seen.add(it.id);
+      const cleanItem = cloneData(it);
+      const prev = baseMap.get(it.id);
+      if (!prev || stableJSON(prev) !== stableJSON(cleanItem)) {
+        ops.upserts[col][it.id] = cleanItem;
+      }
+    });
+
+    for (const id of baseMap.keys()) {
+      if (!seen.has(id)) ops.deletes[col].push(id);
+    }
+  });
+
+  const baseSettings = cloneData(base.settings || {});
+  const currSettings = cloneData(curr.settings || {});
+  if (stableJSON(baseSettings) !== stableJSON(currSettings)) {
+    ops.settingsChanged = true;
+    ops.settings = currSettings;
+  }
+  return ops;
+}
+
+function mergePendingIntoRemote(remote, pending, defaultSettings) {
+  const merged = {
+    settings: Object.assign({}, defaultSettings, cloneData(remote.settings || {})),
+    products: cloneData(remote.products || []),
+    purchases: cloneData(remote.purchases || []),
+    jobs: cloneData(remote.jobs || []),
+    expenses: cloneData(remote.expenses || [])
+  };
+  if (!pending) return merged;
+
+  DATA_COLS.forEach(col => {
+    const delSet = new Set((pending.deletes && pending.deletes[col]) || []);
+    const map = new Map();
+    merged[col].forEach(it => {
+      if (it && it.id && !delSet.has(it.id)) map.set(it.id, it);
+    });
+    const upserts = (pending.upserts && pending.upserts[col]) || {};
+    Object.keys(upserts).forEach(id => {
+      map.set(id, cloneData(upserts[id]));
+    });
+    const arr = Array.from(map.values());
+    const dir = col === 'products' ? 1 : -1;
+    arr.sort((a, b) => dir * ((a._t || 0) - (b._t || 0)));
+    merged[col] = arr;
+  });
+
+  if (pending.settingsChanged && pending.settings) {
+    merged.settings = Object.assign({}, merged.settings, cloneData(pending.settings));
+  }
+  return merged;
+}
 
 // ---- Utilidades de fecha, dinero e identificadores ----
 // Fecha local en formato AAAA-MM-DD (toISOString usa hora UTC y a partir de las 7-8 pm
@@ -77,8 +184,23 @@ class SalonApp {
     this.cloudLoaded = false;
     this.initialChecked = false;
     this.pendingSaves = 0;
+    this.saveRevision = 0;
+    this.currentUid = null;
+    this.baseSnapshot = null;
+    this.pendingOps = emptyPendingOps(null);
+    this.lastSyncError = null;
+    this.usingSafetyFallback = false;
+    this.localBackupAt = null;
+    this.storageQuotaWarned = false;
     this.syncState = 'connecting';
     this.authMode = 'login';
+
+    window.addEventListener('beforeunload', (e) => {
+      if (this.cloud && (this.pendingSaves > 0 || this.hasPendingOps())) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
 
     this.bindEvents();
 
@@ -91,6 +213,7 @@ class SalonApp {
       this.applySettingsToUI();
       this.renderAll();
       this.setSyncStatus('local');
+      this.updateCloudWarningBanner();
       this.showToast('No se pudo conectar con la nube. Los datos se guardan solo en este dispositivo.', 'danger');
     }
   }
@@ -105,32 +228,156 @@ class SalonApp {
     };
   }
 
-  // ================= NUBE (FIREBASE) =================
+  // ================= NUBE (FIREBASE) Y RESPALDO LOCAL AUTOMÁTICO =================
+  hasPendingOps() {
+    return countPendingChanges(this.pendingOps) > 0;
+  }
+
+  readSafetyBackup(uid) {
+    try {
+      const raw = localStorage.getItem(SAFETY_BACKUP_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.data || !Array.isArray(parsed.data.products)) return null;
+      if (uid && parsed.uid && parsed.uid !== uid) return null;
+      return parsed;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  writeSafetyBackup(uid, data, dirty) {
+    try {
+      const savedAt = new Date().toISOString();
+      localStorage.setItem(SAFETY_BACKUP_KEY, JSON.stringify({
+        uid: uid || null,
+        savedAt,
+        dirty: !!dirty,
+        data: cloneData(data)
+      }));
+      this.localBackupAt = savedAt;
+      this.storageQuotaWarned = false;
+      this.updateLocalSafetyUI();
+    } catch (e) {
+      console.error('No se pudo guardar copia local automática:', e);
+      if (!this.storageQuotaWarned) {
+        this.storageQuotaWarned = true;
+        this.showToast('El almacenamiento del teléfono está lleno. Descarga una Copia (.JSON) en Ajustes.', 'danger');
+      }
+    }
+  }
+
+  readPendingSync(uid) {
+    try {
+      const raw = localStorage.getItem(PENDING_SYNC_KEY);
+      if (!raw) return emptyPendingOps(uid);
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.uid !== uid) return emptyPendingOps(uid);
+      return Object.assign(emptyPendingOps(uid), parsed, {
+        upserts: Object.assign({ products: {}, purchases: {}, jobs: {}, expenses: {} }, parsed.upserts || {}),
+        deletes: Object.assign({ products: [], purchases: [], jobs: [], expenses: [] }, parsed.deletes || {})
+      });
+    } catch (e) {
+      return emptyPendingOps(uid);
+    }
+  }
+
+  writePendingSync(ops) {
+    try {
+      if (!ops || countPendingChanges(ops) === 0) {
+        localStorage.removeItem(PENDING_SYNC_KEY);
+        return true;
+      }
+      localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(ops));
+      return true;
+    } catch (e) {
+      console.error('No se pudo guardar la cola de sincronización local:', e);
+      if (!this.storageQuotaWarned) {
+        this.storageQuotaWarned = true;
+        this.showToast('No hay espacio en el teléfono para guardar cambios pendientes. Descarga una Copia (.JSON).', 'danger');
+      }
+      return false;
+    }
+  }
+
+  clearPendingSync() {
+    this.pendingOps = emptyPendingOps(this.currentUid);
+    try { localStorage.removeItem(PENDING_SYNC_KEY); } catch (e) { /* nada */ }
+  }
+
+  isPermanentCloudError(code) {
+    const c = String(code || '');
+    return c.includes('permission-denied') || c.includes('unauthenticated');
+  }
+
   startCloud() {
     this.setSyncStatus('connecting');
 
-    window.addEventListener('online', () => this.setSyncStatus(this.syncState));
-    window.addEventListener('offline', () => this.setSyncStatus(this.syncState));
+    window.addEventListener('online', () => {
+      this.setSyncStatus(this.syncState);
+      this.updateCloudWarningBanner();
+      if (this.cloud && this.currentUid && this.hasPendingOps()) {
+        const errCode = (this.lastSyncError && this.lastSyncError.code) || this.pendingOps.errorCode || '';
+        if (!this.isPermanentCloudError(errCode)) {
+          this.retryPendingSync(true);
+        }
+      }
+    });
+    window.addEventListener('offline', () => {
+      this.setSyncStatus(this.syncState);
+      this.updateCloudWarningBanner();
+    });
 
     this.cloud.onAuthChanged(user => {
       this.showAuthForm();
       if (user) {
         this.hideAuthOverlay();
         this.updateAccountUI(user.email);
+        this.currentUid = user.uid;
         this.cloudLoaded = false;
         this.initialChecked = false;
+        this.usingSafetyFallback = false;
+        this.lastSyncError = null;
+        this.baseSnapshot = null;
+        this.pendingOps = this.readPendingSync(user.uid);
+        const safety = this.readSafetyBackup(user.uid);
+        this.localBackupAt = safety ? safety.savedAt : null;
+
+        // Si había cambios sin subir guardados en este teléfono, los mostramos desde ya
+        // (nunca dejamos la pantalla en blanco si la nube tarda o falla).
+        if (safety) {
+          const defaults = this.emptyData().settings;
+          this.baseSnapshot = cloneData(safety.data);
+          this.data = this.hasPendingOps()
+            ? mergePendingIntoRemote(safety.data, this.pendingOps, defaults)
+            : cloneData(safety.data);
+          this.normalizeData(this.data);
+          this.recomputeInventory();
+          this.applySettingsToUI();
+          this.renderAll();
+        }
+
         this.setSyncStatus('connecting');
+        this.updateCloudWarningBanner();
+        this.updateLocalSafetyUI();
         this.cloud.subscribe({
           onData: (remote, meta) => this.handleCloudData(remote, meta),
           onError: (err) => this.handleCloudError(err)
         });
       } else {
         this.cloud.unsubscribe();
+        this.currentUid = null;
         this.cloudLoaded = false;
         this.initialChecked = false;
+        this.usingSafetyFallback = false;
+        this.lastSyncError = null;
+        this.baseSnapshot = null;
+        this.pendingOps = emptyPendingOps(null);
         this.data = this.emptyData();
         this.renderAll();
         this.updateAccountUI(null);
+        this.updateCloudWarningBanner();
+        this.updateLocalSafetyUI();
         this.showAuthOverlay();
       }
     });
@@ -139,29 +386,77 @@ class SalonApp {
   // Llegan datos de la nube (al abrir y cada vez que cambian, también desde otro dispositivo)
   handleCloudData(remote, meta) {
     const defaults = this.emptyData().settings;
-    this.data = {
-      settings: Object.assign({}, defaults, remote.settings || {}),
-      products: remote.products,
-      purchases: remote.purchases,
-      jobs: remote.jobs,
-      expenses: remote.expenses
+    const cleanRemote = {
+      settings: Object.assign({}, defaults, cloneData(remote.settings || {})),
+      products: cloneData(remote.products || []),
+      purchases: cloneData(remote.purchases || []),
+      jobs: cloneData(remote.jobs || []),
+      expenses: cloneData(remote.expenses || [])
     };
+
+    const hadPending = this.hasPendingOps();
+    const prevErrCode = this.pendingOps.errorCode || '';
+    const prevErrMsg = this.pendingOps.errorMessage || '';
+
+    if (hadPending || this.pendingSaves > 0) {
+      // Nunca pisar los cambios locales pendientes con una respuesta vieja del servidor
+      this.data = mergePendingIntoRemote(cleanRemote, this.pendingOps, defaults);
+      if (meta.allServer) {
+        this.baseSnapshot = cleanRemote;
+        const remaining = computePendingOps(this.currentUid, cleanRemote, this.data, {
+          errorCode: prevErrCode,
+          errorMessage: prevErrMsg
+        });
+        if (countPendingChanges(remaining) === 0 && this.pendingSaves === 0) {
+          this.clearPendingSync();
+          this.lastSyncError = null;
+          this.writeSafetyBackup(this.currentUid, this.data, false);
+        } else {
+          this.pendingOps = remaining;
+          this.writePendingSync(this.pendingOps);
+          this.writeSafetyBackup(this.currentUid, this.data, true);
+        }
+      }
+    } else {
+      this.data = cleanRemote;
+      this.baseSnapshot = cloneData(cleanRemote);
+      if (meta.allServer || !this.localBackupAt) {
+        this.writeSafetyBackup(this.currentUid, this.data, !!meta.hasPendingWrites);
+      }
+    }
+
     this.cloudLoaded = true;
+    this.usingSafetyFallback = false;
     const migration = this.normalizeData(this.data);
     this.recomputeInventory();
     this.applySettingsToUI();
     this.renderAll();
-    if (this.pendingSaves === 0) this.setSyncStatus('synced');
+
+    if (this.hasPendingOps()) {
+      const hasPermErr = this.isPermanentCloudError((this.lastSyncError && this.lastSyncError.code) || this.pendingOps.errorCode);
+      if (this.pendingSaves === 0) this.setSyncStatus(hasPermErr ? 'error' : 'pending');
+      // Si el pendiente era solo por falta de conexión (no por rechazo de reglas) y la nube ya respondió, reintentar una vez
+      if (meta.allServer && navigator.onLine && !hasPermErr && this.pendingSaves === 0 && !this.autoRetrying) {
+        this.autoRetrying = true;
+        this.retryPendingSync(true).finally(() => { this.autoRetrying = false; });
+      }
+    } else if (this.pendingSaves === 0) {
+      this.lastSyncError = null;
+      this.setSyncStatus(meta.hasPendingWrites ? 'pending' : 'synced');
+    }
+
+    this.updateCloudWarningBanner();
+    this.updateLocalSafetyUI();
 
     // Datos guardados con el modelo anterior (stock dentro del producto): se convierten y se
-    // guardan, pero solo cuando el servidor ya confirmó los datos (no con una copia vieja).
-    if (migration.length && meta.allServer) {
+    // guardan, pero solo cuando el servidor ya confirmó los datos y no hay cambios pendientes.
+    if (migration.length && meta.allServer && !this.hasPendingOps()) {
       this.saveToStorage();
       this.offerSampleStockCleanup(migration);
     }
 
     // Cuenta nueva y confirmada por el servidor: se ofrece subir lo que hubiera en este teléfono
-    if (meta.allServer && meta.empty && !this.initialChecked) {
+    if (meta.allServer && meta.empty && !this.initialChecked && !this.hasPendingOps()) {
       this.initialChecked = true;
       this.offerInitialData();
     }
@@ -169,8 +464,160 @@ class SalonApp {
 
   handleCloudError(err) {
     console.error('Error de Firestore:', err);
+    const code = (err && err.code) || '';
+    const msg = this.cloudErrorMessage(err);
+    this.lastSyncError = { code, message: msg };
+
+    if (!this.cloudLoaded) {
+      const safety = this.readSafetyBackup(this.currentUid);
+      if (safety && !this.usingSafetyFallback) {
+        const defaults = this.emptyData().settings;
+        this.baseSnapshot = cloneData(safety.data);
+        this.data = this.hasPendingOps()
+          ? mergePendingIntoRemote(safety.data, this.pendingOps, defaults)
+          : cloneData(safety.data);
+        this.normalizeData(this.data);
+        this.recomputeInventory();
+        this.applySettingsToUI();
+        this.renderAll();
+        this.usingSafetyFallback = true;
+      }
+    }
+
+    if (this.hasPendingOps()) {
+      this.pendingOps.errorCode = code;
+      this.pendingOps.errorMessage = msg;
+      this.writePendingSync(this.pendingOps);
+    }
+
     this.setSyncStatus('error');
-    this.showToast(this.cloudErrorMessage(err), 'danger');
+    this.updateCloudWarningBanner();
+    this.updateLocalSafetyUI();
+    this.showToast(msg, 'danger');
+  }
+
+  retryPendingSync(silent = false) {
+    if (!this.cloud || !this.currentUid) return Promise.resolve(false);
+
+    if (!this.cloudLoaded) {
+      this.setSyncStatus('connecting');
+      this.updateCloudWarningBanner();
+      if (!silent) this.showToast('Reconectando con la nube…', 'info');
+      this.cloud.subscribe({
+        onData: (remote, meta) => this.handleCloudData(remote, meta),
+        onError: (err) => this.handleCloudError(err)
+      });
+      return Promise.resolve(false);
+    }
+
+    if (!navigator.onLine) {
+      this.setSyncStatus('pending');
+      this.updateCloudWarningBanner();
+      if (!silent) this.showToast('No hay internet ahora. Tus cambios siguen guardados en este teléfono.', 'warning');
+      return Promise.resolve(false);
+    }
+
+    const rev = ++this.saveRevision;
+    const uid = this.currentUid;
+    this.pendingSaves++;
+    this.setSyncStatus('saving');
+    this.updateCloudWarningBanner();
+
+    return this.cloud.sync(this.data)
+      .then(() => {
+        this.pendingSaves = Math.max(0, this.pendingSaves - 1);
+        if (uid !== this.currentUid) return false;
+        if (this.saveRevision === rev) {
+          this.clearPendingSync();
+          this.lastSyncError = null;
+          this.baseSnapshot = cloneData(this.data);
+          this.writeSafetyBackup(uid, this.data, false);
+          if (this.pendingSaves === 0) this.setSyncStatus('synced');
+          this.updateCloudWarningBanner();
+          this.updateLocalSafetyUI();
+          if (!silent) this.showToast('¡Cambios subidos y confirmados en la nube!', 'success');
+        }
+        return true;
+      })
+      .catch(err => {
+        this.pendingSaves = Math.max(0, this.pendingSaves - 1);
+        if (uid !== this.currentUid) return false;
+        const code = (err && err.code) || '';
+        const msg = this.cloudErrorMessage(err);
+        this.lastSyncError = { code, message: msg };
+        this.pendingOps = computePendingOps(uid, this.baseSnapshot, this.data, {
+          errorCode: code,
+          errorMessage: msg
+        });
+        this.writePendingSync(this.pendingOps);
+        this.writeSafetyBackup(uid, this.data, true);
+        this.setSyncStatus('error');
+        this.updateCloudWarningBanner();
+        this.updateLocalSafetyUI();
+        this.showToast(`${msg} Tus cambios siguen guardados en este teléfono.`, 'danger');
+        return false;
+      });
+  }
+
+  updateCloudWarningBanner() {
+    const banner = document.getElementById('cloudWarningBanner');
+    const textEl = document.getElementById('cloudWarningText');
+    if (!banner || !textEl) return;
+
+    if (!this.cloud || !this.currentUid) {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    const pendingCount = countPendingChanges(this.pendingOps);
+    const hasErr = !!this.lastSyncError || !!this.pendingOps.errorCode;
+
+    if (pendingCount > 0 || hasErr || this.usingSafetyFallback) {
+      banner.classList.remove('hidden');
+      if (hasErr) {
+        banner.className = 'alert-banner alert-banner-danger';
+        const reason = (this.lastSyncError && this.lastSyncError.message) || this.pendingOps.errorMessage || 'Error con la nube.';
+        if (pendingCount > 0) {
+          textEl.textContent = `${reason} Tienes ${pendingCount} cambio${pendingCount === 1 ? '' : 's'} protegido${pendingCount === 1 ? '' : 's'} en este teléfono. No se han perdido.`;
+        } else if (this.usingSafetyFallback) {
+          textEl.textContent = `${reason} Estás viendo la última copia local guardada en este teléfono.`;
+        } else {
+          textEl.textContent = `${reason} Haz una copia local (.JSON) por seguridad.`;
+        }
+      } else {
+        banner.className = 'alert-banner alert-banner-warn';
+        textEl.textContent = `Tienes ${pendingCount} cambio${pendingCount === 1 ? '' : 's'} guardado${pendingCount === 1 ? '' : 's'} en este teléfono pendiente${pendingCount === 1 ? '' : 's'} de subir a la nube.`;
+      }
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
+  updateLocalSafetyUI() {
+    const el = document.getElementById('localSafetyText');
+    const retryBtn = document.getElementById('settingsRetrySyncBtn');
+    const pendingCount = countPendingChanges(this.pendingOps);
+
+    if (retryBtn) {
+      retryBtn.classList.toggle('hidden', !this.cloud || (pendingCount === 0 && !this.lastSyncError));
+    }
+    if (!el) return;
+    if (!this.cloud) {
+      el.textContent = 'Modo sin nube: todos los datos se guardan solo en este dispositivo.';
+      el.className = 'text-sm text-muted mt-2';
+      return;
+    }
+    const when = this.localBackupAt ? new Date(this.localBackupAt).toLocaleString('es') : null;
+    if (pendingCount > 0) {
+      el.textContent = `Copia automática en este teléfono: ${when || 'activa'}. Tienes ${pendingCount} cambio${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'} de subir a la nube.`;
+      el.className = 'text-sm font-bold text-danger mt-2';
+    } else if (when) {
+      el.textContent = `Copia automática local actualizada: ${when}.`;
+      el.className = 'text-sm text-muted mt-2';
+    } else {
+      el.textContent = 'La copia automática local se creará al cargar tus datos.';
+      el.className = 'text-sm text-muted mt-2';
+    }
   }
 
   cloudErrorMessage(err) {
@@ -250,10 +697,13 @@ class SalonApp {
       text = '📱 Solo en este dispositivo';
       cls = 'sync-offline';
     } else if (state === 'error') {
-      text = '⚠️ Error con la nube';
+      text = '⚠️ Error · guardado aquí';
       cls = 'sync-error';
+    } else if (state === 'pending') {
+      text = offline ? '📴 Sin conexión · guardado aquí' : '⏳ Pendiente de subir';
+      cls = 'sync-offline';
     } else if (state === 'saving') {
-      text = offline ? '📴 Sin conexión · se subirá al volver' : '☁️ Guardando…';
+      text = offline ? '📴 Sin conexión · guardado aquí' : '☁️ Guardando…';
       cls = offline ? 'sync-offline' : 'sync-wait';
     } else if (state === 'synced') {
       text = offline ? '📴 Sin conexión' : '☁️ Guardado en la nube';
@@ -372,7 +822,11 @@ class SalonApp {
 
   signOutUser() {
     if (!this.cloud) return;
-    this.showConfirm('¿Cerrar sesión? Tus datos siguen guardados en la nube.', async () => {
+    const pendingCount = countPendingChanges(this.pendingOps);
+    const msg = pendingCount > 0
+      ? `⚠️ Tienes ${pendingCount} cambio${pendingCount === 1 ? '' : 's'} sin subir a la nube. Seguirán guardados en este teléfono para tu cuenta, pero te recomendamos pulsar "Cancelar" y descargar una copia antes de salir. ¿Cerrar sesión de todos modos?`
+      : '¿Cerrar sesión? Tus datos siguen guardados en la nube.';
+    this.showConfirm(msg, async () => {
       try {
         await this.cloud.signOut();
       } catch (err) {
@@ -477,30 +931,87 @@ class SalonApp {
     return false;
   }
 
-  // Guarda los cambios: en la nube (Firestore) o, sin nube, en este dispositivo
-  saveToStorage() {
+  // Guarda los cambios: SIEMPRE hace copia local de seguridad primero y luego sube a la nube.
+  // Si se pasa { successMessage }, ese aviso verde SOLO aparece cuando Firestore confirma el guardado.
+  saveToStorage(options = {}) {
     this.recomputeInventory();
     if (this.cloud) {
-      // No se escribe nada hasta haber recibido los datos de la nube, para no pisarlos
-      if (!this.cloudLoaded) return;
+      const uid = this.currentUid;
+      const rev = ++this.saveRevision;
+
+      // 1) Respaldo local inmediato y cola persistente de cambios pendientes
+      this.pendingOps = computePendingOps(uid, this.baseSnapshot, this.data, {
+        errorCode: (this.lastSyncError && this.lastSyncError.code) || '',
+        errorMessage: (this.lastSyncError && this.lastSyncError.message) || ''
+      });
+      this.writePendingSync(this.pendingOps);
+      this.writeSafetyBackup(uid, this.data, this.hasPendingOps());
+
+      // Si aún no se ha leído la nube, no sobrescribimos nada: los cambios quedan protegidos aquí
+      if (!this.cloudLoaded) {
+        this.setSyncStatus(this.lastSyncError ? 'error' : 'pending');
+        this.updateCloudWarningBanner();
+        this.updateLocalSafetyUI();
+        if (options.successMessage) {
+          this.showToast('Guardado solo en este teléfono (pendiente de subir a la nube).', 'warning');
+        }
+        return;
+      }
+
       this.pendingSaves++;
       this.setSyncStatus('saving');
+      this.updateCloudWarningBanner();
+
+      if (!navigator.onLine && options.successMessage) {
+        this.showToast('Sin conexión: guardado en este teléfono. Se subirá al volver internet.', 'warning');
+      }
+
       this.cloud.sync(this.data)
         .then(() => {
           this.pendingSaves = Math.max(0, this.pendingSaves - 1);
-          if (this.pendingSaves === 0) this.setSyncStatus('synced');
+          if (uid !== this.currentUid) return;
+          if (this.saveRevision === rev) {
+            this.clearPendingSync();
+            this.lastSyncError = null;
+            this.baseSnapshot = cloneData(this.data);
+            this.writeSafetyBackup(uid, this.data, false);
+            if (this.pendingSaves === 0) this.setSyncStatus('synced');
+            this.updateCloudWarningBanner();
+            this.updateLocalSafetyUI();
+            if (options.successMessage) {
+              this.showToast(options.successMessage, options.successType || 'success');
+            }
+          } else if (options.successMessage && !this.lastSyncError && navigator.onLine) {
+            this.showToast(options.successMessage, options.successType || 'success');
+          }
         })
         .catch(err => {
           this.pendingSaves = Math.max(0, this.pendingSaves - 1);
+          if (uid !== this.currentUid) return;
           console.error('Error guardando en la nube:', err);
+          const code = (err && err.code) || '';
+          const msg = this.cloudErrorMessage(err);
+          this.lastSyncError = { code, message: msg };
+          this.pendingOps = computePendingOps(uid, this.baseSnapshot, this.data, {
+            errorCode: code,
+            errorMessage: msg
+          });
+          this.writePendingSync(this.pendingOps);
+          this.writeSafetyBackup(uid, this.data, true);
           this.setSyncStatus('error');
-          this.showToast(this.cloudErrorMessage(err), 'danger');
+          this.updateCloudWarningBanner();
+          this.updateLocalSafetyUI();
+          this.showToast(`${msg} Tus cambios quedaron guardados en este teléfono.`, 'danger');
         });
       return;
     }
 
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+      this.writeSafetyBackup('local', this.data, false);
+      if (options.successMessage) {
+        this.showToast(options.successMessage, options.successType || 'success');
+      }
     } catch (e) {
       console.error('Error guardando en almacenamiento:', e);
       this.showToast('Error al guardar datos localmente', 'danger');
@@ -619,13 +1130,14 @@ class SalonApp {
       return;
     }
 
+    let successMsg = '';
     if (editId) {
       const prod = this.data.products.find(p => p.id === editId);
       if (prod) {
         prod.name = name;
         prod.category = category;
         prod.minStock = minStock;
-        this.showToast(`Producto "${name}" actualizado`, 'success');
+        successMsg = `Producto "${name}" actualizado`;
       }
     } else {
       const initialStock = parseFloat(document.getElementById('productInitialStock').value) || 0;
@@ -643,14 +1155,14 @@ class SalonApp {
         adjustments: []
       };
       this.data.products.push(newProd);
-      this.showToast(`Nuevo producto "${name}" agregado con éxito`, 'success');
+      successMsg = `Nuevo producto "${name}" guardado en la nube`;
 
       if (this.productOpenedFromPurchase) {
         this.renderPurchaseProductOptions(newProd.id);
       }
     }
 
-    this.saveToStorage();
+    this.saveToStorage({ successMessage: successMsg });
     this.closeModal('modalProduct');
     this.renderInventory();
     this.renderDashboard();
@@ -672,11 +1184,10 @@ class SalonApp {
 
     this.showConfirm(msg, () => {
       this.data.products = this.data.products.filter(p => p.id !== id);
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: 'Producto eliminado', successType: 'info' });
       this.renderInventory();
       this.renderDashboard();
       this.checkStockAlerts();
-      this.showToast('Producto eliminado', 'info');
     });
   }
 
@@ -939,16 +1450,17 @@ class SalonApp {
     };
 
     // El stock y el costo promedio se recalculan solos a partir de las compras
+    let successMsg = '';
     if (oldPurchase) {
       const idx = this.data.purchases.findIndex(p => p.id === editId);
       this.data.purchases[idx] = record;
-      this.showToast('Compra actualizada; el stock y el costo promedio se recalcularon', 'success');
+      successMsg = 'Compra actualizada; el stock y el costo promedio se recalcularon';
     } else {
       this.data.purchases.unshift(record);
-      this.showToast(`Compra de ${totalOunces} oz de ${product.name} agregada al stock`, 'success');
+      successMsg = `Compra de ${totalOunces} oz de ${product.name} guardada en la nube`;
     }
 
-    this.saveToStorage();
+    this.saveToStorage({ successMessage: successMsg });
     this.closeModal('modalPurchase');
     this.renderPurchasesTable();
     this.renderInventory();
@@ -979,12 +1491,11 @@ class SalonApp {
 
     this.showConfirm(`¿Deseas eliminar esta compra de ${purchase.totalOunces} oz de ${purchase.productName}? El stock y el costo promedio se recalcularán.`, () => {
       this.data.purchases = this.data.purchases.filter(p => p.id !== id);
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: 'Compra eliminada y stock recalculado', successType: 'info' });
       this.renderPurchasesTable();
       this.renderInventory();
       this.renderDashboard();
       this.checkStockAlerts();
-      this.showToast('Compra eliminada y stock recalculado', 'info');
     });
   }
 
@@ -1331,13 +1842,14 @@ class SalonApp {
     };
 
     // El consumo de onzas se descuenta solo: el stock se calcula a partir de los trabajos
+    let successMsg = '';
     if (old) {
       const idx = this.data.jobs.findIndex(j => j.id === editId);
       this.data.jobs[idx] = record;
-      this.showToast('Trabajo actualizado y consumo de onzas ajustado', 'success');
+      successMsg = 'Trabajo actualizado y guardado en la nube';
     } else {
       this.data.jobs.unshift(record);
-      this.showToast(`Trabajo de "${client}" registrado con éxito`, 'success');
+      successMsg = `Trabajo de "${client}" guardado en la nube`;
     }
 
     this.recomputeInventory();
@@ -1349,7 +1861,7 @@ class SalonApp {
       this.showToast(`Atención: gastaste más de lo que tienes registrado de ${negatives.join(', ')}. Registra la compra que falta.`, 'warning');
     }
 
-    this.saveToStorage();
+    this.saveToStorage({ successMessage: successMsg });
     this.closeModal('modalJob');
     this.renderJobsTable();
     this.renderInventory();
@@ -1365,14 +1877,13 @@ class SalonApp {
     const hasPayments = Array.isArray(job.payments) && job.payments.length > 0;
     this.showConfirm(`¿Deseas eliminar el trabajo de "${job.client}"? Las onzas consumidas volverán al inventario.${hasPayments ? ' También se borrarán los pagos registrados de este trabajo.' : ''}`, () => {
       this.data.jobs = this.data.jobs.filter(j => j.id !== id);
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: 'Trabajo eliminado y stock restaurado', successType: 'info' });
       this.renderJobsTable();
       this.renderInventory();
       this.renderDashboard();
       this.renderCobros();
       this.checkStockAlerts();
       this.updateBadges();
-      this.showToast('Trabajo eliminado y stock restaurado', 'info');
     });
   }
 
@@ -1518,6 +2029,7 @@ class SalonApp {
     const oldExp = editId ? this.data.expenses.find(e => e.id === editId) : null;
     if (this.guardClosed(date) || (oldExp && this.guardClosed(oldExp.date))) return;
 
+    let successMsg = '';
     if (editId) {
       const idx = this.data.expenses.findIndex(e => e.id === editId);
       if (idx !== -1) {
@@ -1530,7 +2042,7 @@ class SalonApp {
           paymentMethod,
           receipt
         };
-        this.showToast('Gasto actualizado', 'success');
+        successMsg = 'Gasto actualizado y guardado en la nube';
       }
     } else {
       const newExp = {
@@ -1543,10 +2055,10 @@ class SalonApp {
         receipt
       };
       this.data.expenses.unshift(newExp);
-      this.showToast('Gasto registrado con éxito', 'success');
+      successMsg = 'Gasto guardado en la nube';
     }
 
-    this.saveToStorage();
+    this.saveToStorage({ successMessage: successMsg });
     this.closeModal('modalExpense');
     this.renderExpenses();
     this.renderDashboard();
@@ -1559,10 +2071,9 @@ class SalonApp {
 
     this.showConfirm(`¿Deseas eliminar el gasto "${exp.description}" de ${this.data.settings.currency || '$'}${exp.amount}?`, () => {
       this.data.expenses = this.data.expenses.filter(e => e.id !== id);
-      this.saveToStorage();
+      this.saveToStorage({ successMessage: 'Gasto eliminado', successType: 'info' });
       this.renderExpenses();
       this.renderDashboard();
-      this.showToast('Gasto eliminado', 'info');
     });
   }
 
@@ -1936,7 +2447,11 @@ class SalonApp {
     const dateStr = todayLocal();
     this.downloadFile(`salonpro_respaldo_${dateStr}.json`, 'application/json', JSON.stringify(this.data, null, 2));
     this.data.settings.lastBackup = dateStr;
-    this.saveToStorage();
+    if (this.cloud && (this.lastSyncError || !this.cloudLoaded)) {
+      this.writeSafetyBackup(this.currentUid, this.data, this.hasPendingOps());
+    } else {
+      this.saveToStorage();
+    }
     this.updateBackupInfo();
     if (!silent) this.showToast('Copia de seguridad descargada con éxito', 'success');
   }
@@ -1975,10 +2490,9 @@ class SalonApp {
           this.normalizeData(parsed);
           this.data = parsed;
           this.recomputeInventory();
-          this.saveToStorage();
+          this.saveToStorage({ successMessage: '¡Copia de seguridad restaurada y guardada en la nube!' });
           this.applySettingsToUI();
           this.renderAll();
-          this.showToast('¡Copia de seguridad restaurada correctamente!', 'success');
         });
       } catch (err) {
         this.showToast('Error al procesar el archivo JSON', 'danger');
@@ -2257,15 +2771,13 @@ class SalonApp {
 
   updateCurrency(newCur) {
     this.data.settings.currency = newCur.trim() || '$';
-    this.saveToStorage();
+    this.saveToStorage({ successMessage: `Moneda cambiada a ${this.data.settings.currency}`, successType: 'info' });
     this.renderAll();
-    this.showToast(`Moneda cambiada a ${this.data.settings.currency}`, 'info');
   }
 
   updateSalonName(name) {
     this.data.settings.salonName = name.trim() || 'Mi Salón';
-    this.saveToStorage();
-    this.showToast('Nombre del salón guardado', 'info');
+    this.saveToStorage({ successMessage: 'Nombre del salón guardado', successType: 'info' });
   }
 
   // ================= INSTALAR EN EL CELULAR =================

@@ -234,6 +234,48 @@ body {
   flex-shrink: 0;
 }
 
+.alert-banner-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.alert-banner-danger .alert-content svg {
+  color: #dc2626;
+}
+
+.alert-banner-warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.alert-banner-warn .alert-content svg {
+  color: #d97706;
+}
+
+.alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .alert-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .alert-actions {
+    width: 100%;
+  }
+  .alert-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 /* ================= CARDS ================= */
 .card {
   background: var(--bg-card);

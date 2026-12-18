@@ -86,6 +86,18 @@
   <!-- CONTENIDO PRINCIPAL -->
   <main class="main-content">
 
+    <!-- AVISO DE CAMBIOS SIN SINCRONIZAR / ERROR DE NUBE (PERSISTENTE) -->
+    <div id="cloudWarningBanner" class="alert-banner alert-banner-danger hidden" role="alert">
+      <div class="alert-content">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+        <span id="cloudWarningText">Hay cambios guardados solo en este dispositivo sin subir a la nube.</span>
+      </div>
+      <div class="alert-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="cloudRetryBtn" onclick="app.retryPendingSync()">Reintentar</button>
+        <button type="button" class="btn btn-sm btn-outline-light" onclick="app.downloadBackup()">Descargar copia</button>
+      </div>
+    </div>
+
     <!-- AVISO DE STOCK BAJO (DINÁMICO) -->
     <div id="stockAlertBanner" class="alert-banner hidden">
       <div class="alert-content">
@@ -504,7 +516,9 @@
           </div>
           <div class="card-body">
             <p id="cloudAccountText">No has iniciado sesión.</p>
-            <div class="btn-group mt-3">
+            <p id="localSafetyText" class="text-sm text-muted mt-2"></p>
+            <div class="btn-group mt-3 flex-wrap">
+              <button type="button" class="btn btn-primary hidden" id="settingsRetrySyncBtn" onclick="app.retryPendingSync()">Reintentar subida</button>
               <button class="btn btn-outline" onclick="app.signOutUser()">Cerrar sesión</button>
             </div>
           </div>

@@ -107,10 +107,12 @@ function subscribe(handler) {
 
   const state = { products: null, purchases: null, jobs: null, expenses: null, settings: undefined };
   const server = {};
+  const pendingWrites = {};
 
   const emit = () => {
     if (COLS.some(c => state[c] === null) || state.settings === undefined) return;
     const allServer = [...COLS, 'settings'].every(k => server[k] === true);
+    const hasPendingWrites = [...COLS, 'settings'].some(k => pendingWrites[k] === true);
     const empty = COLS.every(c => state[c].length === 0) && state.settings === null;
     handler.onData({
       products: state.products,
@@ -118,7 +120,7 @@ function subscribe(handler) {
       jobs: state.jobs,
       expenses: state.expenses,
       settings: state.settings
-    }, { allServer, empty });
+    }, { allServer, hasPendingWrites, empty });
   };
 
   COLS.forEach(name => {
@@ -130,8 +132,15 @@ function subscribe(handler) {
         const dir = name === 'products' ? 1 : -1;
         items.sort((a, b) => dir * ((a._t || 0) - (b._t || 0)));
         state[name] = items;
-        server[name] = !snap.metadata.fromCache;
-        shadow[name] = new Map(items.map(it => [it.id, { s: stable(clean(it)), t: it._t }]));
+        pendingWrites[name] = !!snap.metadata.hasPendingWrites;
+        server[name] = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+        // Solo se actualiza el shadow cuando los datos están confirmados por el servidor
+        // (si hay escrituras pendientes locales, un rechazo posterior debe poder reintentarse).
+        if (server[name] || !shadow[name].size) {
+          if (!snap.metadata.hasPendingWrites) {
+            shadow[name] = new Map(items.map(it => [it.id, { s: stable(clean(it)), t: it._t }]));
+          }
+        }
         emit();
       },
       err => handler.onError && handler.onError(err)
@@ -143,8 +152,11 @@ function subscribe(handler) {
     doc(db, 'users', uid, 'settings', 'main'),
     snap => {
       state.settings = snap.exists() ? snap.data() : null;
-      server.settings = !snap.metadata.fromCache;
-      shadow.settings = state.settings ? stable(clean(state.settings)) : null;
+      pendingWrites.settings = !!snap.metadata.hasPendingWrites;
+      server.settings = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+      if (!snap.metadata.hasPendingWrites) {
+        shadow.settings = state.settings ? stable(clean(state.settings)) : null;
+      }
       emit();
     },
     err => handler.onError && handler.onError(err)
@@ -152,18 +164,29 @@ function subscribe(handler) {
 }
 
 /**
- * Sube a la nube solo lo que cambió respecto a lo último conocido.
+ * Sube a la nube solo lo que cambió respecto a lo último confirmado por el servidor.
+ * No marca nada como "subido" hasta que Firestore confirma el guardado: así, si falla
+ * (reglas, sesión o conexión), el próximo reintento vuelve a enviar los cambios.
  * Devuelve una promesa que se cumple cuando el servidor confirma los cambios
  * (sin internet queda esperando y se completa sola al volver la conexión).
  */
 async function sync(data) {
-  if (!uid) return;
+  const activeUid = uid;
+  const activeShadow = shadow;
+  if (!activeUid) {
+    const err = new Error('No hay sesión activa para guardar en la nube.');
+    err.code = 'auth/no-current-user';
+    throw err;
+  }
   const now0 = Date.now();
   const ops = [];
+  const shadowChanges = [];
+  let nextSettingsStr = null;
+  let settingsChanged = false;
 
   COLS.forEach(name => {
     const arr = data[name] || [];
-    const prev = shadow[name];
+    const prev = activeShadow[name];
     const seen = new Set();
 
     arr.forEach((item, k) => {
@@ -178,27 +201,27 @@ async function sync(data) {
       seen.add(item.id);
       const p = prev.get(item.id);
       if (!p || p.s !== s) {
-        ops.push({ ref: doc(db, 'users', uid, name, item.id), data: payload });
-        prev.set(item.id, { s, t: item._t });
+        ops.push({ ref: doc(db, 'users', activeUid, name, item.id), data: payload });
+        shadowChanges.push({ name, id: item.id, s, t: item._t });
       }
     });
 
     for (const id of Array.from(prev.keys())) {
       if (!seen.has(id)) {
-        ops.push({ ref: doc(db, 'users', uid, name, id), del: true });
-        prev.delete(id);
+        ops.push({ ref: doc(db, 'users', activeUid, name, id), del: true });
+        shadowChanges.push({ name, id, del: true });
       }
     }
   });
 
   const settingsPayload = clean(data.settings || {});
-  const settingsStr = stable(settingsPayload);
-  if (settingsStr !== shadow.settings) {
-    ops.push({ ref: doc(db, 'users', uid, 'settings', 'main'), data: settingsPayload });
-    shadow.settings = settingsStr;
+  nextSettingsStr = stable(settingsPayload);
+  if (nextSettingsStr !== activeShadow.settings) {
+    ops.push({ ref: doc(db, 'users', activeUid, 'settings', 'main'), data: settingsPayload });
+    settingsChanged = true;
   }
 
-  if (ops.length === 0) return;
+  if (ops.length === 0) return { opsCount: 0 };
 
   const commits = [];
   for (let i = 0; i < ops.length; i += 400) {
@@ -210,6 +233,20 @@ async function sync(data) {
     commits.push(batch.commit());
   }
   await Promise.all(commits);
+
+  // Confirmar en shadow SOLO después de que el servidor aceptó todos los lotes
+  if (uid === activeUid && shadow === activeShadow) {
+    shadowChanges.forEach(ch => {
+      const m = activeShadow[ch.name];
+      if (!m) return;
+      if (ch.del) m.delete(ch.id);
+      else m.set(ch.id, { s: ch.s, t: ch.t });
+    });
+    if (settingsChanged) {
+      activeShadow.settings = nextSettingsStr;
+    }
+  }
+  return { opsCount: ops.length };
 }
 
 window.SalonCloud = {
