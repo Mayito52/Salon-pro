@@ -6,6 +6,7 @@
  *   users/{uid}/purchases/{id}
  *   users/{uid}/jobs/{id}
  *   users/{uid}/expenses/{id}
+ *   users/{uid}/appointments/{id}
  *   users/{uid}/settings/main
  *
  * app.js sigue trabajando con un único objeto "data". Este módulo compara ese
@@ -56,7 +57,7 @@ try {
   db = getFirestore(firebaseApp);
 }
 
-const COLS = ['products', 'purchases', 'jobs', 'expenses'];
+const COLS = ['products', 'purchases', 'jobs', 'expenses', 'appointments'];
 
 let uid = null;
 let unsubs = [];
@@ -69,6 +70,7 @@ function emptyShadow() {
     purchases: new Map(),
     jobs: new Map(),
     expenses: new Map(),
+    appointments: new Map(),
     settings: null
   };
 }
@@ -105,7 +107,7 @@ function subscribe(handler) {
   uid = user.uid;
   shadow = emptyShadow();
 
-  const state = { products: null, purchases: null, jobs: null, expenses: null, settings: undefined };
+  const state = { products: null, purchases: null, jobs: null, expenses: null, appointments: null, settings: undefined };
   const server = {};
   const pendingWrites = {};
 
@@ -119,6 +121,7 @@ function subscribe(handler) {
       purchases: state.purchases,
       jobs: state.jobs,
       expenses: state.expenses,
+      appointments: state.appointments,
       settings: state.settings
     }, { allServer, hasPendingWrites, empty });
   };

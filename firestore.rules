@@ -3,7 +3,7 @@
 // (Firestore Database > Reglas) y pulsar "Publicar".
 //
 // Bloqueo por defecto; cada usuario autenticado solo puede leer y escribir
-// sus propios datos bajo users/{uid} (jobs, products, purchases, settings, expenses).
+// sus propios datos bajo users/{uid} (jobs, products, purchases, settings, expenses, appointments).
 rules_version = '2';
 
 service cloud.firestore {
@@ -36,6 +36,20 @@ service cloud.firestore {
 
     function isValidDocData(data) {
       return data is map;
+    }
+
+    function isValidAppointment(data) {
+      return data is map &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 20)) &&
+        (!('time' in data) || (data.time is string && data.time.size() <= 10)) &&
+        (!('client' in data) || (data.client is string && data.client.size() <= 200)) &&
+        (!('service' in data) || (data.service is string && data.service.size() <= 300)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('stylist' in data) || (data.stylist is string && data.stylist.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('linkedJobId' in data) || (data.linkedJobId is string && data.linkedJobId.size() <= 100)) &&
+        (!('durationMin' in data) || (data.durationMin is number && data.durationMin > 0 && data.durationMin <= 1440)) &&
+        (!('status' in data) || data.status in ['pending', 'confirmed', 'done', 'cancelled']);
     }
 
     match /{document=**} {
@@ -80,6 +94,13 @@ service cloud.firestore {
         allow read: if isOwner(uid);
         allow create: if isOwner(uid) && isValidDocData(request.resource.data) && uidUnchanged();
         allow update: if isOwner(uid) && isValidDocData(request.resource.data) && uidNotModified();
+        allow delete: if isOwner(uid);
+      }
+
+      match /appointments/{appointmentId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidAppointment(request.resource.data) && uidUnchanged();
+        allow update: if isOwner(uid) && isValidAppointment(request.resource.data) && uidNotModified();
         allow delete: if isOwner(uid);
       }
     }

@@ -276,6 +276,281 @@ body {
   }
 }
 
+/* ================= CALENDARIO DE CITAS Y TURNOS ================= */
+.citas-reminder-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.citas-reminder-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.citas-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(300px, 1.15fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.35rem;
+}
+
+.cal-weekday {
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 0.3rem 0;
+  text-transform: uppercase;
+}
+
+.cal-day {
+  position: relative;
+  aspect-ratio: 1 / 0.92;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  color: var(--text-main);
+  transition: var(--transition-fast);
+  padding: 0.2rem;
+}
+
+.cal-day:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.cal-day-empty {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.cal-day-num {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cal-day.is-today {
+  border-color: var(--primary);
+  font-weight: 800;
+}
+
+.cal-day.is-tomorrow {
+  background: var(--gold-light);
+  border-color: var(--gold);
+}
+
+.cal-day.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.cal-day.is-selected .cal-count {
+  background: #fff;
+  color: var(--primary-dark);
+}
+
+.cal-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  min-width: 15px;
+  height: 15px;
+  line-height: 15px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  text-align: center;
+  padding: 0 3px;
+}
+
+.cal-dots {
+  display: flex;
+  gap: 2px;
+}
+
+.cal-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.dot-confirmed { background: #10b981; }
+.dot-pending { background: #f59e0b; }
+.dot-done { background: #6b7280; }
+
+.cal-legend {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  justify-content: center;
+}
+
+.cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.appt-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  margin-bottom: 0.65rem;
+  background: var(--bg-card);
+}
+
+.appt-card:last-child {
+  margin-bottom: 0;
+}
+
+.appt-card-cancelled {
+  opacity: 0.6;
+  background: var(--bg-subtle);
+}
+
+.appt-time-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.3rem;
+}
+
+.appt-date-chip,
+.appt-time-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.appt-status-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-full);
+}
+
+.appt-status-confirmed { background: var(--success-bg); color: var(--success-text); }
+.appt-status-pending { background: var(--warning-bg); color: var(--warning-text); }
+.appt-status-done { background: var(--bg-subtle); color: var(--text-muted); }
+.appt-status-cancelled { background: var(--danger-bg); color: var(--danger-text); }
+
+.appt-client {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.appt-service {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.appt-notes {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-sm);
+  margin-top: 0.35rem;
+}
+
+.appt-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 0.65rem;
+  align-items: center;
+}
+
+.appt-linked-note {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--success-text);
+}
+
+.btn-danger-outline {
+  background: transparent;
+  color: var(--danger-text);
+  border: 1px solid #fecaca;
+}
+
+.btn-danger-outline:hover {
+  background: var(--danger-bg);
+}
+
+.dash-appt-group + .dash-appt-group {
+  margin-top: 0.75rem;
+}
+
+.dash-appt-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 0.35rem;
+}
+
+.dash-appt-item {
+  display: flex;
+  gap: 0.55rem;
+  align-items: baseline;
+  font-size: 0.88rem;
+  padding: 0.2rem 0;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+.dash-appt-item:last-child {
+  border-bottom: none;
+}
+
+.dash-appt-time {
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 900px) {
+  .citas-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .cal-day-num { font-size: 0.8rem; }
+  .cal-count { font-size: 0.55rem; min-width: 13px; height: 13px; line-height: 13px; }
+  .citas-reminder-actions { width: 100%; }
+  .citas-reminder-actions .btn { flex: 1; justify-content: center; }
+}
+
 /* ================= CARDS ================= */
 .card {
   background: var(--bg-card);

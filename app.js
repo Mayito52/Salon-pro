@@ -7,7 +7,7 @@
 const STORAGE_KEY = 'salonpro_accounting_v1';
 const SAFETY_BACKUP_KEY = 'salonpro_local_backup_v1';
 const PENDING_SYNC_KEY = 'salonpro_pending_sync_v1';
-const DATA_COLS = ['products', 'purchases', 'jobs', 'expenses'];
+const DATA_COLS = ['products', 'purchases', 'jobs', 'expenses', 'appointments'];
 
 function cloneData(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -27,8 +27,8 @@ function emptyPendingOps(uid) {
     savedAt: null,
     errorCode: '',
     errorMessage: '',
-    upserts: { products: {}, purchases: {}, jobs: {}, expenses: {} },
-    deletes: { products: [], purchases: [], jobs: [], expenses: [] },
+    upserts: { products: {}, purchases: {}, jobs: {}, expenses: {}, appointments: {} },
+    deletes: { products: [], purchases: [], jobs: [], expenses: [], appointments: [] },
     settingsChanged: false,
     settings: null
   };
@@ -49,8 +49,8 @@ function computePendingOps(uid, baseData, currentData, meta = {}) {
   ops.savedAt = new Date().toISOString();
   ops.errorCode = meta.errorCode || '';
   ops.errorMessage = meta.errorMessage || '';
-  const base = baseData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [] };
-  const curr = currentData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [] };
+  const base = baseData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [], appointments: [] };
+  const curr = currentData || { settings: {}, products: [], purchases: [], jobs: [], expenses: [], appointments: [] };
 
   DATA_COLS.forEach(col => {
     const baseMap = new Map();
@@ -87,7 +87,8 @@ function mergePendingIntoRemote(remote, pending, defaultSettings) {
     products: cloneData(remote.products || []),
     purchases: cloneData(remote.purchases || []),
     jobs: cloneData(remote.jobs || []),
-    expenses: cloneData(remote.expenses || [])
+    expenses: cloneData(remote.expenses || []),
+    appointments: cloneData(remote.appointments || [])
   };
   if (!pending) return merged;
 
@@ -158,7 +159,7 @@ const DEFAULT_PRODUCTS = makeProducts(false);
 const DEFAULT_PRODUCT_IDS = new Set(DEFAULT_PRODUCTS.map(p => p.id));
 // Solo para los datos de ejemplo
 const DEMO_PRODUCTS = makeProducts(true);
-const MORE_TABS = ['compras', 'gastos', 'cierre', 'ajustes'];
+const MORE_TABS = ['citas', 'compras', 'gastos', 'cierre', 'ajustes'];
 
 class SalonApp {
   constructor() {
@@ -170,7 +171,8 @@ class SalonApp {
       products: [],
       purchases: [],
       jobs: [],
-      expenses: []
+      expenses: [],
+      appointments: []
     };
 
     this.pendingConfirmCallback = null;
@@ -224,7 +226,8 @@ class SalonApp {
       products: [],
       purchases: [],
       jobs: [],
-      expenses: []
+      expenses: [],
+      appointments: []
     };
   }
 
@@ -274,8 +277,8 @@ class SalonApp {
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.uid !== uid) return emptyPendingOps(uid);
       return Object.assign(emptyPendingOps(uid), parsed, {
-        upserts: Object.assign({ products: {}, purchases: {}, jobs: {}, expenses: {} }, parsed.upserts || {}),
-        deletes: Object.assign({ products: [], purchases: [], jobs: [], expenses: [] }, parsed.deletes || {})
+        upserts: Object.assign({ products: {}, purchases: {}, jobs: {}, expenses: {}, appointments: {} }, parsed.upserts || {}),
+        deletes: Object.assign({ products: [], purchases: [], jobs: [], expenses: [], appointments: [] }, parsed.deletes || {})
       });
     } catch (e) {
       return emptyPendingOps(uid);
@@ -391,7 +394,8 @@ class SalonApp {
       products: cloneData(remote.products || []),
       purchases: cloneData(remote.purchases || []),
       jobs: cloneData(remote.jobs || []),
-      expenses: cloneData(remote.expenses || [])
+      expenses: cloneData(remote.expenses || []),
+      appointments: cloneData(remote.appointments || [])
     };
 
     const hadPending = this.hasPendingOps();
@@ -872,7 +876,7 @@ class SalonApp {
   // Devuelve la lista de productos convertidos (vacía si no había nada que convertir).
   normalizeData(data) {
     data.settings = Object.assign({}, this.emptyData().settings, data.settings || {});
-    ['products', 'purchases', 'jobs', 'expenses'].forEach(k => { if (!Array.isArray(data[k])) data[k] = []; });
+    ['products', 'purchases', 'jobs', 'expenses', 'appointments'].forEach(k => { if (!Array.isArray(data[k])) data[k] = []; });
     return Calc.migrateLegacyProducts(data);
   }
 
@@ -1060,13 +1064,17 @@ class SalonApp {
     this.closeSheets();
     window.scrollTo({ top: 0 });
 
-    if (tabId === 'dashboard') this.renderDashboard();
+    if (tabId === 'dashboard') {
+      this.renderDashboard();
+      if (this.renderDashboardAppointments) this.renderDashboardAppointments();
+    }
     if (tabId === 'trabajos') this.renderJobsTable();
     if (tabId === 'compras') this.renderPurchasesTable();
     if (tabId === 'inventario') this.renderInventory();
     if (tabId === 'gastos') this.renderExpenses();
     if (tabId === 'cobros') this.renderCobros();
     if (tabId === 'cierre') this.renderCierre();
+    if (tabId === 'citas' && this.renderCitas) this.renderCitas();
   }
 
   renderAll() {
@@ -1078,9 +1086,11 @@ class SalonApp {
     this.renderExpenses();
     this.renderCobros();
     this.renderCierre();
+    if (this.renderCitas) this.renderCitas();
     this.checkStockAlerts();
     this.refreshSuggestions();
     this.updateBadges();
+    if (this.checkTomorrowAppointmentReminder) this.checkTomorrowAppointmentReminder();
   }
 
   // ================= GESTIÓN DE PRODUCTOS =================
@@ -1561,6 +1571,7 @@ class SalonApp {
 
   // ================= MÓDULO DE TRABAJOS (CONSUMO DE ONZAS Y FINANZAS) =================
   openNewJobModal() {
+    this.pendingAppointmentId = null;
     document.getElementById('modalJobTitle').textContent = 'Registrar Nuevo Trabajo de Peluquería';
     document.getElementById('jobEditId').value = '';
     document.getElementById('jobDate').value = todayLocal();
@@ -1581,6 +1592,7 @@ class SalonApp {
   }
 
   openEditJobModal(jobId) {
+    this.pendingAppointmentId = null;
     const job = this.data.jobs.find(j => j.id === jobId);
     if (!job) return;
 
@@ -1861,11 +1873,21 @@ class SalonApp {
       this.showToast(`Atención: gastaste más de lo que tienes registrado de ${negatives.join(', ')}. Registra la compra que falta.`, 'warning');
     }
 
+    if (this.pendingAppointmentId && !old) {
+      const appt = (this.data.appointments || []).find(a => a.id === this.pendingAppointmentId);
+      if (appt) {
+        appt.status = 'done';
+        appt.linkedJobId = record.id;
+      }
+      this.pendingAppointmentId = null;
+    }
+
     this.saveToStorage({ successMessage: successMsg });
     this.closeModal('modalJob');
     this.renderJobsTable();
     this.renderInventory();
     this.renderDashboard();
+    if (this.renderCitas) this.renderCitas();
     this.checkStockAlerts();
   }
 
@@ -2759,7 +2781,8 @@ class SalonApp {
         products: JSON.parse(JSON.stringify(DEFAULT_PRODUCTS)),
         purchases: [],
         jobs: [],
-        expenses: []
+        expenses: [],
+        appointments: []
       };
       this.saveToStorage();
       this.applySettingsToUI();

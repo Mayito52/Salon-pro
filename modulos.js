@@ -28,6 +28,7 @@
         el.textContent = rec.clientCount;
         el.classList.toggle('hidden', rec.clientCount === 0);
       });
+      if (this.updateCitasBadge) this.updateCitasBadge();
     },
 
     // Etiqueta de cobro para cada trabajo
@@ -487,6 +488,7 @@
         this.closeSheets();
         const k = b.getAttribute('data-fab');
         if (k === 'job') this.openNewJobModal();
+        else if (k === 'appt' && this.openNewAppointmentModal) this.openNewAppointmentModal();
         else if (k === 'purchase') this.openNewPurchaseModal();
         else if (k === 'expense') this.openNewExpenseModal();
         else if (k === 'cobro') this.switchTab('cobros');

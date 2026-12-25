@@ -1,6 +1,6 @@
 // Subir el número de versión cada vez que se cambien los archivos de la app,
 // para que los teléfonos descarguen la versión nueva.
-const CACHE_NAME = 'salonpro-v5';
+const CACHE_NAME = 'salonpro-v6';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS_TO_CACHE = [
   './calc.js',
   './app.js',
   './modulos.js',
+  './citas.js',
   './cloud.js',
   './manifest.json',
   './icon.svg'
