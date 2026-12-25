@@ -43,7 +43,7 @@ service cloud.firestore {
         (!('date' in data) || (data.date is string && data.date.size() <= 20)) &&
         (!('time' in data) || (data.time is string && data.time.size() <= 10)) &&
         (!('client' in data) || (data.client is string && data.client.size() <= 200)) &&
-        (!('service' in data) || (data.service is string && data.service.size() <= 300)) &&
+        (!('service' in data) || (data['service'] is string && data['service'].size() <= 300)) &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
         (!('stylist' in data) || (data.stylist is string && data.stylist.size() <= 120)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
