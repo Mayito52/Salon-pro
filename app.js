@@ -2180,7 +2180,7 @@ class SalonApp {
 
   // ================= PANEL DE CONTROL (DASHBOARD & GRÁFICOS) =================
   renderDashboard() {
-    const period = document.getElementById('dashboardPeriod')?.value || 'month';
+    const periodEl = document.getElementById('dashboardPeriod');
     const cur = this.data.settings.currency || '$';
 
     // Las fechas se guardan como texto AAAA-MM-DD; se comparan como texto para que
@@ -2191,6 +2191,38 @@ class SalonApp {
     const yearStr = todayStr.slice(0, 4);
     const prevMonthStr = localISO(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 7);
 
+    // Poblar dinámicamente cada mes con movimientos para poder consultar cualquier mes anterior
+    if (periodEl) {
+      const selected = periodEl.value || 'month';
+      const ymSet = new Set([monthStr, prevMonthStr]);
+      const addYm = (d) => { const s = String(d || ''); if (/^\d{4}-\d{2}/.test(s)) ymSet.add(s.slice(0, 7)); };
+      (this.data.jobs || []).forEach(j => { addYm(j.date); Calc.jobPayments(j).forEach(p => addYm(p.date)); });
+      (this.data.expenses || []).forEach(e => addYm(e.date));
+      (this.data.purchases || []).forEach(p => addYm(p.date));
+      const monthsList = Array.from(ymSet).sort((a, b) => b.localeCompare(a));
+      const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+      const fmtYm = (ym) => {
+        const [y, m] = ym.split('-').map(Number);
+        return `${monthNames[(m || 1) - 1]} ${y}`;
+      };
+      const baseHtml = `
+        <option value="all">Todo el Historial</option>
+        <option value="today">Hoy</option>
+        <option value="month">Este Mes</option>
+        <option value="lastMonth">Mes Anterior</option>
+        <option value="year">Este Año</option>
+      `;
+      const monthsHtml = `<optgroup label="Por Mes">${monthsList.map(ym => `<option value="ym:${ym}">${fmtYm(ym)}</option>`).join('')}</optgroup>`;
+      periodEl.innerHTML = baseHtml + monthsHtml;
+      if (Array.from(periodEl.options).some(o => o.value === selected)) {
+        periodEl.value = selected;
+      } else {
+        periodEl.value = 'month';
+      }
+    }
+
+    const period = periodEl?.value || 'month';
+
     const dateFilterFn = (itemDate) => {
       if (period === 'all') return true;
       const s = String(itemDate || '');
@@ -2198,20 +2230,22 @@ class SalonApp {
       if (period === 'month') return s.startsWith(monthStr);
       if (period === 'lastMonth') return s.startsWith(prevMonthStr);
       if (period === 'year') return s.startsWith(yearStr);
+      if (period.startsWith('ym:')) return s.startsWith(period.slice(3));
       return true;
     };
 
     // Filtrar colecciones por periodo
     const periodJobs = this.data.jobs.filter(j => dateFilterFn(j.date));
     const periodExpenses = this.data.expenses.filter(e => dateFilterFn(e.date));
-    const periodPurchases = this.data.purchases.filter(p => dateFilterFn(p.date));
 
     // Cálculos Contables
     const totalIncome = periodJobs.reduce((sum, j) => sum + Number(j.chargedAmount || 0), 0);
     const totalMaterialUsed = periodJobs.reduce((sum, j) => sum + Number(j.materialCost || 0), 0);
     const totalSalaries = periodJobs.reduce((sum, j) => sum + Number(j.salaryAmount || 0), 0);
     const totalFixedExpenses = periodExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-    const totalPurchases = periodPurchases.reduce((sum, p) => sum + Number(p.totalCost || 0), 0);
+
+    // Beneficio Neto Real del Salón en el periodo
+    const netProfit = totalIncome - totalMaterialUsed - totalSalaries - totalFixedExpenses;
 
     // Cobros: lo realmente cobrado en el periodo (por fecha de cada pago) y lo que falta por cobrar
     let periodCollected = 0;
@@ -2220,9 +2254,6 @@ class SalonApp {
       if (dateFilterFn(p.date)) { periodCollected += Number(p.amount || 0); periodPayCount++; }
     }));
     const rec = Calc.receivables(this.data, todayStr);
-
-    // Dinero Neto en Caja: todo lo cobrado menos todas las salidas de caja (compras + salarios + gastos)
-    const netProfit = periodCollected - totalPurchases - totalSalaries - totalFixedExpenses;
 
     // Conteo de onzas gastadas en el periodo
     let totalOuncesUsed = 0;
@@ -2262,8 +2293,6 @@ class SalonApp {
       if (card) card.classList.toggle('is-loss', netProfit < 0);
     }
     const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-    setText('kpiPurchases', `${cur}${totalPurchases.toFixed(2)}`);
-    setText('kpiPurchasesSub', `${periodPurchases.length} compra(s)`);
     setText('kpiCollected', `${cur}${periodCollected.toFixed(2)}`);
     setText('kpiCollectedSub', `${periodPayCount} pago(s) recibidos`);
     setText('kpiReceivable', `${cur}${rec.total.toFixed(2)}`);
@@ -2272,7 +2301,7 @@ class SalonApp {
     if (elTotalOunces) elTotalOunces.textContent = `${totalStockOunces.toFixed(1)} oz en stock`;
 
     // Gráficos SVG Nativos
-    this.renderDonutChart(periodCollected, totalPurchases, totalSalaries, totalFixedExpenses, netProfit);
+    this.renderDonutChart(totalIncome, totalMaterialUsed, totalSalaries, totalFixedExpenses, netProfit);
     this.renderOuncesBarChart(periodJobs);
 
     // Tablas rápidas de inicio
@@ -2295,9 +2324,9 @@ class SalonApp {
 
     // Segmentos
     const segments = [
-      { label: 'Dinero en Caja', value: Math.max(0, profit), color: '#10b981' },
+      { label: 'Ganancia Salón', value: Math.max(0, profit), color: '#10b981' },
       { label: 'Salarios', value: salaries, color: '#7c3aed' },
-      { label: 'Compras', value: material, color: '#f59e0b' },
+      { label: 'Materiales (oz)', value: material, color: '#f59e0b' },
       { label: 'Gastos Local', value: expenses, color: '#ef4444' }
     ];
 
