@@ -7,7 +7,7 @@
 
   <!-- PWA & MOBILE META TAGS -->
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#9d5b78">
+  <meta name="theme-color" content="#0b0b0d">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -177,13 +177,22 @@
           <div class="stat-sub">Alquiler, gestor, multas</div>
         </div>
 
+        <div class="stat-card stat-expenses">
+          <div class="stat-header">
+            <span class="stat-label">Compras Productos</span>
+            <span class="stat-icon">🛒</span>
+          </div>
+          <div class="stat-value" id="kpiPurchases">$0.00</div>
+          <div class="stat-sub" id="kpiPurchasesSub">0 compras</div>
+        </div>
+
         <div class="stat-card stat-profit highlight">
           <div class="stat-header">
-            <span class="stat-label">Beneficio Neto Salón</span>
+            <span class="stat-label">Ingreso Neto en Caja</span>
             <span class="stat-icon">💎</span>
           </div>
           <div class="stat-value" id="kpiNetProfit">$0.00</div>
-          <div class="stat-sub">Ingresos - Insumos - Salarios - Gastos</div>
+          <div class="stat-sub">Cobrado - Compras - Salarios - Gastos</div>
         </div>
 
         <div class="stat-card stat-income">

@@ -1,45 +1,45 @@
 /* =========================================================
    SalonPro Accounting - Estilos Principales
-   Tema: Salón de Peluquería Elegante (Rose Gold & Graphite)
+   Tema: Salón de Peluquería Luxury (Negro & Dorado)
    100% Autónomo y sin dependencias externas
    ========================================================= */
 
 :root {
-  --primary: #9d5b78;
-  --primary-hover: #834360;
-  --primary-light: #fbeff4;
-  --primary-dark: #632d46;
+  --primary: #d4af37;
+  --primary-hover: #e5c158;
+  --primary-light: rgba(212, 175, 55, 0.14);
+  --primary-dark: #9e7b22;
   
-  --gold: #c59b6b;
-  --gold-light: #fbf5ee;
-  --gold-dark: #8e683b;
+  --gold: #d4af37;
+  --gold-light: rgba(212, 175, 55, 0.14);
+  --gold-dark: #8e6820;
 
-  --bg-main: #f8f9fb;
-  --bg-card: #ffffff;
-  --bg-subtle: #f1f3f7;
-  --border-color: #e5e7eb;
-  --border-subtle: #edf0f5;
+  --bg-main: #0b0b0d;
+  --bg-card: #141418;
+  --bg-subtle: #1c1c22;
+  --border-color: #2c271e;
+  --border-subtle: #23201a;
 
-  --text-main: #1f2937;
-  --text-muted: #6b7280;
-  --text-light: #9ca3af;
+  --text-main: #f5f2eb;
+  --text-muted: #a8a090;
+  --text-light: #787166;
   --text-white: #ffffff;
 
-  --success: #10b981;
-  --success-bg: #ecfdf5;
-  --success-text: #065f46;
+  --success: #d4af37;
+  --success-bg: rgba(212, 175, 55, 0.14);
+  --success-text: #f3d77c;
 
-  --danger: #ef4444;
-  --danger-bg: #fef2f2;
-  --danger-text: #991b1b;
+  --danger: #e05d5d;
+  --danger-bg: rgba(224, 93, 93, 0.14);
+  --danger-text: #fca5a5;
 
-  --warning: #f59e0b;
-  --warning-bg: #fffbeb;
-  --warning-text: #92400e;
+  --warning: #eab308;
+  --warning-bg: rgba(234, 179, 8, 0.14);
+  --warning-text: #fde047;
 
-  --info: #3b82f6;
-  --info-bg: #eff6ff;
-  --info-text: #1e40af;
+  --info: #c59b6b;
+  --info-bg: rgba(197, 155, 107, 0.14);
+  --info-text: #f5e6c8;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -71,12 +71,13 @@ body {
 
 /* ================= HEADER & NAV ================= */
 .app-header {
-  background: #ffffff;
-  border-bottom: 1px solid var(--border-color);
+  background: rgba(11, 11, 13, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(212, 175, 55, 0.25);
   position: sticky;
   top: 0;
   z-index: 100;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
 .header-container {
@@ -99,13 +100,13 @@ body {
 .brand-icon {
   width: 44px;
   height: 44px;
-  background: linear-gradient(135deg, var(--primary), var(--gold));
-  color: #fff;
+  background: linear-gradient(135deg, #f3d77c, #d4af37 55%, #9e7b22);
+  color: #0b0b0d;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 10px rgba(157, 91, 120, 0.3);
+  box-shadow: 0 4px 16px rgba(212, 175, 55, 0.32);
 }
 
 .brand-icon svg {
@@ -116,9 +117,9 @@ body {
 .brand-title {
   font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #111827;
-  background: linear-gradient(90deg, #111827, var(--primary));
+  letter-spacing: 0.02em;
+  color: #f5e6b3;
+  background: linear-gradient(90deg, #faf0d1, #d4af37);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -1587,6 +1588,279 @@ span.pay-badge { cursor: default; }
   .table-cards td[colspan] { display: block; text-align: center; }
   .table-responsive { overflow-x: visible; }
   .debt-total { font-size: 1.05rem; }
+}
+
+/* =========================================================
+   BLACK & GOLD LUXURY SALON — OVERRIDES PROFESIONALES
+   ========================================================= */
+body {
+  background: radial-gradient(circle at top right, rgba(212, 175, 55, 0.07), transparent 42%), var(--bg-main);
+  color: var(--text-main);
+}
+
+.main-nav {
+  background: #141418;
+  border: 1px solid var(--border-color);
+}
+
+.nav-btn:hover {
+  color: var(--text-main);
+  background: rgba(212, 175, 55, 0.08);
+}
+
+.nav-btn.active {
+  background: linear-gradient(135deg, #e5c158, #d4af37);
+  color: #0b0b0d;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(212, 175, 55, 0.25);
+}
+
+.section-header h2,
+.card-header h3,
+.modal-header h3,
+.debt-head h4,
+.cal-title,
+.product-title,
+.rep-card h4 {
+  color: #f5e6c8;
+  letter-spacing: -0.01em;
+}
+
+.card,
+.stat-card,
+.product-card,
+.debt-card,
+.rep-card,
+.modal,
+.cal-day,
+.citas-item,
+.auth-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.stat-card:hover,
+.product-card:hover {
+  border-color: rgba(212, 175, 55, 0.45);
+}
+
+.stat-value {
+  color: #f5f2eb;
+}
+
+.stat-income .stat-value { color: #f3d77c; }
+.stat-material .stat-value { color: #d4af37; }
+.stat-salaries .stat-value { color: #e5d4b3; }
+.stat-expenses .stat-value { color: #c59b6b; }
+
+.stat-card.highlight {
+  background: linear-gradient(135deg, #1b170e 0%, #2b2210 60%, #443414 100%);
+  border: 1px solid #d4af37;
+  color: #faf0d1;
+  box-shadow: 0 10px 28px rgba(212, 175, 55, 0.18);
+}
+
+.stat-card.highlight .stat-label,
+.stat-card.highlight .stat-sub {
+  color: #e5d4b3;
+}
+
+.stat-card.highlight .stat-value {
+  color: #f7df8c;
+}
+
+.stat-card.highlight.is-loss {
+  background: linear-gradient(135deg, #241010 0%, #3a1515 100%);
+  border-color: #e05d5d;
+}
+
+.stat-card.highlight.is-loss .stat-value {
+  color: #fca5a5;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #e5c158, #d4af37);
+  color: #0b0b0d;
+  font-weight: 600;
+  border: 1px solid #e5c158;
+  box-shadow: 0 3px 12px rgba(212, 175, 55, 0.22);
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #f3d77c, #e5c158);
+  color: #0b0b0d;
+}
+
+.btn-secondary {
+  background: #1c1c22;
+  color: #f5f2eb;
+  border: 1px solid var(--border-color);
+}
+
+.btn-secondary:hover {
+  background: #25252d;
+  border-color: rgba(212, 175, 55, 0.4);
+}
+
+.btn-outline {
+  background: transparent;
+  color: #e5c158;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+}
+
+.btn-outline:hover {
+  background: rgba(212, 175, 55, 0.12);
+  border-color: #d4af37;
+  color: #faf0d1;
+}
+
+.btn-danger {
+  background: #991b1b;
+  color: #fff;
+  border: 1px solid #b91c1c;
+}
+
+.form-control,
+select.form-control,
+input.form-control,
+textarea.form-control {
+  background-color: #101014;
+  color: #f5f2eb;
+  border: 1px solid #302b22;
+}
+
+.form-control:focus {
+  border-color: #d4af37;
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+}
+
+.form-group label {
+  color: #d6cfc2;
+}
+
+.table th {
+  background: #1a1a20;
+  color: #d4af37;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.table td {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-main);
+}
+
+.table tbody tr:hover {
+  background: rgba(212, 175, 55, 0.05);
+}
+
+.modal-backdrop {
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.modal-header,
+.modal-footer {
+  background: #141418;
+  border-color: var(--border-color);
+}
+
+.modal-close {
+  color: var(--text-muted);
+}
+
+.modal-close:hover {
+  color: #d4af37;
+  background: rgba(212, 175, 55, 0.1);
+}
+
+.pay-box,
+.debt-job,
+.pay-row,
+.cloud-badge,
+.citas-banner {
+  background: #1a1a20;
+  border-color: var(--border-color);
+  color: var(--text-main);
+}
+
+.copy-hint {
+  background: rgba(212, 175, 55, 0.1);
+  border-color: rgba(212, 175, 55, 0.5);
+  color: #f5e6c8;
+}
+
+.cal-day.is-today {
+  border-color: #d4af37;
+  background: rgba(212, 175, 55, 0.12);
+}
+
+.cal-day.is-selected {
+  background: linear-gradient(135deg, #e5c158, #d4af37);
+  color: #0b0b0d;
+  border-color: #d4af37;
+}
+
+.cal-day.is-selected .cal-num,
+.cal-day.is-selected small {
+  color: #0b0b0d;
+}
+
+.mobile-bottom-nav {
+  background: rgba(14, 14, 18, 0.96);
+  border-top: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.mobile-bottom-nav button {
+  color: var(--text-muted);
+}
+
+.mobile-bottom-nav button.active {
+  color: #d4af37;
+}
+
+.alert-banner {
+  background: #1e1810;
+  border-color: rgba(212, 175, 55, 0.45);
+  color: #f5e6c8;
+}
+
+.alert-banner.danger {
+  background: #241212;
+  border-color: #991b1b;
+  color: #fecaca;
+}
+
+.progress-bar-bg {
+  background: #26241f;
+}
+
+.stock-good { color: #d4af37; }
+.stock-good-fill { background: linear-gradient(90deg, #b89028, #e5c158); }
+
+.text-primary { color: #d4af37 !important; }
+.text-success { color: #f3d77c !important; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0b0b0d; }
+::-webkit-scrollbar-thumb { background: #363024; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #d4af37; }
+
+@media (max-width: 760px) {
+  .fab {
+    background: linear-gradient(135deg, #e5c158, #d4af37);
+    color: #0b0b0d;
+    box-shadow: 0 6px 20px rgba(212, 175, 55, 0.35);
+  }
+  .fab-menu button,
+  .more-sheet,
+  .modal-footer,
+  .table-cards tr {
+    background: #141418;
+    color: #f5f2eb;
+    border-color: var(--border-color);
+  }
 }
 
 /* Imprimir el cierre de mes */

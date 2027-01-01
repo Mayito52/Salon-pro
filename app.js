@@ -2204,15 +2204,14 @@ class SalonApp {
     // Filtrar colecciones por periodo
     const periodJobs = this.data.jobs.filter(j => dateFilterFn(j.date));
     const periodExpenses = this.data.expenses.filter(e => dateFilterFn(e.date));
+    const periodPurchases = this.data.purchases.filter(p => dateFilterFn(p.date));
 
     // Cálculos Contables
     const totalIncome = periodJobs.reduce((sum, j) => sum + Number(j.chargedAmount || 0), 0);
     const totalMaterialUsed = periodJobs.reduce((sum, j) => sum + Number(j.materialCost || 0), 0);
     const totalSalaries = periodJobs.reduce((sum, j) => sum + Number(j.salaryAmount || 0), 0);
     const totalFixedExpenses = periodExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-
-    // Beneficio Neto Real del Salón en el periodo
-    const netProfit = totalIncome - totalMaterialUsed - totalSalaries - totalFixedExpenses;
+    const totalPurchases = periodPurchases.reduce((sum, p) => sum + Number(p.totalCost || 0), 0);
 
     // Cobros: lo realmente cobrado en el periodo (por fecha de cada pago) y lo que falta por cobrar
     let periodCollected = 0;
@@ -2221,6 +2220,9 @@ class SalonApp {
       if (dateFilterFn(p.date)) { periodCollected += Number(p.amount || 0); periodPayCount++; }
     }));
     const rec = Calc.receivables(this.data, todayStr);
+
+    // Dinero Neto en Caja: todo lo cobrado menos todas las salidas de caja (compras + salarios + gastos)
+    const netProfit = periodCollected - totalPurchases - totalSalaries - totalFixedExpenses;
 
     // Conteo de onzas gastadas en el periodo
     let totalOuncesUsed = 0;
@@ -2260,6 +2262,8 @@ class SalonApp {
       if (card) card.classList.toggle('is-loss', netProfit < 0);
     }
     const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('kpiPurchases', `${cur}${totalPurchases.toFixed(2)}`);
+    setText('kpiPurchasesSub', `${periodPurchases.length} compra(s)`);
     setText('kpiCollected', `${cur}${periodCollected.toFixed(2)}`);
     setText('kpiCollectedSub', `${periodPayCount} pago(s) recibidos`);
     setText('kpiReceivable', `${cur}${rec.total.toFixed(2)}`);
@@ -2268,7 +2272,7 @@ class SalonApp {
     if (elTotalOunces) elTotalOunces.textContent = `${totalStockOunces.toFixed(1)} oz en stock`;
 
     // Gráficos SVG Nativos
-    this.renderDonutChart(totalIncome, totalMaterialUsed, totalSalaries, totalFixedExpenses, netProfit);
+    this.renderDonutChart(periodCollected, totalPurchases, totalSalaries, totalFixedExpenses, netProfit);
     this.renderOuncesBarChart(periodJobs);
 
     // Tablas rápidas de inicio
@@ -2291,9 +2295,9 @@ class SalonApp {
 
     // Segmentos
     const segments = [
-      { label: 'Ganancia Salón', value: Math.max(0, profit), color: '#10b981' },
+      { label: 'Dinero en Caja', value: Math.max(0, profit), color: '#10b981' },
       { label: 'Salarios', value: salaries, color: '#7c3aed' },
-      { label: 'Materiales (oz)', value: material, color: '#f59e0b' },
+      { label: 'Compras', value: material, color: '#f59e0b' },
       { label: 'Gastos Local', value: expenses, color: '#ef4444' }
     ];
 
