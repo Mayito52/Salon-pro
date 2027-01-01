@@ -53,6 +53,9 @@
         $('jobPayMode').value = 'full';
         $('jobPayAmount').value = '';
         $('jobPayMethod').value = 'Efectivo';
+        $('jobPayCash').value = '';
+        $('jobPayTransfer').value = '';
+        $('jobPayMixedHint').textContent = '';
         this.onJobPayModeChange();
       } else {
         const c = cur(this);
@@ -65,8 +68,72 @@
 
     onJobPayModeChange() {
       const mode = $('jobPayMode').value;
-      $('jobPayAmountWrap').classList.toggle('hidden', mode !== 'part');
       $('jobPayMethodWrap').classList.toggle('hidden', mode === 'none');
+      this.onJobPayMethodChange();
+    },
+
+    onJobPayMethodChange() {
+      const mode = $('jobPayMode').value;
+      const isMixed = $('jobPayMethod').value === 'Mixto';
+      $('jobPayAmountWrap').classList.toggle('hidden', mode !== 'part' || isMixed);
+      $('jobPayMixedWrap').classList.toggle('hidden', mode === 'none' || !isMixed);
+      this.updateJobPayMixedHint();
+    },
+
+    onJobPayMixedInput(source) {
+      if ($('jobPayMode').value === 'full') {
+        const charged = round2(parseFloat($('jobCharge').value) || 0);
+        if (charged > 0) {
+          if (source === 'cash' && $('jobPayCash').value !== '') {
+            const cash = round2(parseFloat($('jobPayCash').value) || 0);
+            if (cash >= 0 && cash <= charged) {
+              $('jobPayTransfer').value = round2(charged - cash).toFixed(2);
+            }
+          } else if (source === 'transfer' && $('jobPayTransfer').value !== '') {
+            const transfer = round2(parseFloat($('jobPayTransfer').value) || 0);
+            if (transfer >= 0 && transfer <= charged) {
+              $('jobPayCash').value = round2(charged - transfer).toFixed(2);
+            }
+          }
+        }
+      }
+      this.updateJobPayMixedHint();
+    },
+
+    updateJobPayMixedHint() {
+      const el = $('jobPayMixedHint');
+      if (!el) return;
+      const mode = $('jobPayMode').value;
+      if (mode === 'none' || $('jobPayMethod').value !== 'Mixto') {
+        el.textContent = '';
+        return;
+      }
+      const c = cur(this);
+      const cash = round2(parseFloat($('jobPayCash').value) || 0);
+      const transfer = round2(parseFloat($('jobPayTransfer').value) || 0);
+      const sum = round2(cash + transfer);
+      const charged = round2(parseFloat($('jobCharge').value) || 0);
+      if (sum <= 0 && charged <= 0) { el.textContent = ''; return; }
+      if (mode === 'full' && charged > 0) {
+        const diff = round2(charged - sum);
+        if (Math.abs(diff) <= 0.01) {
+          el.className = 'text-sm text-muted';
+          el.textContent = `Suma: ${c}${sum.toFixed(2)} (completo)`;
+        } else {
+          el.className = 'text-sm text-danger';
+          el.textContent = diff > 0
+            ? `Suma ${c}${sum.toFixed(2)} · faltan ${c}${diff.toFixed(2)} para completar ${c}${charged.toFixed(2)}.`
+            : `Suma ${c}${sum.toFixed(2)} · se pasa por ${c}${Math.abs(diff).toFixed(2)} del precio.`;
+        }
+      } else if (mode === 'part') {
+        el.className = 'text-sm text-muted';
+        const left = charged > 0 ? round2(charged - sum) : 0;
+        el.textContent = sum > 0
+          ? `Abono total: ${c}${sum.toFixed(2)}` + (charged > 0 && left > 0.004 ? ` · quedará debiendo ${c}${left.toFixed(2)}.` : '')
+          : '';
+      } else {
+        el.textContent = '';
+      }
     },
 
     // Pagos de un trabajo nuevo según lo elegido en el formulario (null si hay un error)
@@ -74,6 +141,27 @@
       const mode = $('jobPayMode').value;
       const method = $('jobPayMethod').value || 'Efectivo';
       if (mode === 'none') return [];
+      if (method === 'Mixto') {
+        const cash = round2(parseFloat($('jobPayCash').value) || 0);
+        const transfer = round2(parseFloat($('jobPayTransfer').value) || 0);
+        const sum = round2(cash + transfer);
+        if (cash < 0 || transfer < 0 || sum <= 0) {
+          this.showToast('Escribe cuánto pagó en efectivo y/o transferencia', 'danger');
+          return null;
+        }
+        if (mode === 'full' && Math.abs(sum - charged) > 0.01) {
+          this.showToast('En pago mixto completo, Efectivo + Transferencia debe sumar el precio del trabajo.', 'danger');
+          return null;
+        }
+        if (mode === 'part' && sum >= charged) {
+          this.showToast('El abono debe ser menor que el precio. Si pagó todo, elige "Pagó todo".', 'danger');
+          return null;
+        }
+        const list = [];
+        if (cash > 0) list.push({ id: newId('pay'), date, amount: cash, method: 'Efectivo' });
+        if (transfer > 0) list.push({ id: newId('pay'), date, amount: transfer, method: 'Transferencia' });
+        return list;
+      }
       let amount = charged;
       if (mode === 'part') {
         amount = round2(parseFloat($('jobPayAmount').value) || 0);
@@ -169,8 +257,33 @@
       this.payCtx = { key: clientKey, onlyJobId: onlyJobId || null };
       $('payDate').value = todayLocal();
       $('payMethod').value = 'Efectivo';
+      $('payCash').value = '';
+      $('payTransfer').value = '';
       this.refreshPaymentModal(true);
+      this.onPayMethodChange();
       this.openModal('modalPayment');
+    },
+
+    onPayMethodChange() {
+      const isMixed = $('payMethod').value === 'Mixto';
+      $('payMixedWrap').classList.toggle('hidden', !isMixed);
+      $('payAmount').readOnly = isMixed;
+      if (isMixed) {
+        this.onPayMixedInput();
+      } else if (!$('payAmount').value && this.payTotal > 0.004) {
+        $('payAmount').value = this.payTotal.toFixed(2);
+        this.updatePayHint();
+      } else {
+        this.updatePayHint();
+      }
+    },
+
+    onPayMixedInput() {
+      const cash = round2(parseFloat($('payCash').value) || 0);
+      const transfer = round2(parseFloat($('payTransfer').value) || 0);
+      const total = round2(cash + transfer);
+      $('payAmount').value = total > 0 ? total.toFixed(2) : '';
+      this.updatePayHint();
     },
 
     openJobPayments(jobId) {
@@ -233,24 +346,58 @@
       e.preventDefault();
       const date = $('payDate').value;
       const method = $('payMethod').value;
-      const amount = round2(parseFloat($('payAmount').value) || 0);
-      if (amount <= 0) { this.showToast('Escribe cuánto pagó', 'danger'); return; }
-      if (amount > this.payTotal + 0.004) { this.showToast('El abono es mayor que la deuda', 'danger'); return; }
-      if (this.guardClosed(date)) return;
-      const alloc = Calc.allocatePayment(this.payPending, amount);
-      for (const part of alloc.parts) {
-        const job = this.data.jobs.find(j => j.id === part.jobId);
+      let amount = round2(parseFloat($('payAmount').value) || 0);
+      let entries = [];
+      if (method === 'Mixto') {
+        const cash = round2(parseFloat($('payCash').value) || 0);
+        const transfer = round2(parseFloat($('payTransfer').value) || 0);
+        if (cash < 0 || transfer < 0 || round2(cash + transfer) <= 0) {
+          this.showToast('Escribe cuánto pagó en efectivo y/o transferencia', 'danger');
+          return;
+        }
+        amount = round2(cash + transfer);
+        if (amount > this.payTotal + 0.004) { this.showToast('El abono es mayor que la deuda', 'danger'); return; }
+        if (this.guardClosed(date)) return;
+        const remaining = this.payPending.map(x => ({ job: x.job, balance: x.balance }));
+        if (cash > 0) {
+          const allocCash = Calc.allocatePayment(remaining, cash);
+          allocCash.parts.forEach(part => {
+            entries.push({ jobId: part.jobId, amount: part.amount, method: 'Efectivo' });
+            const item = remaining.find(x => x.job.id === part.jobId);
+            if (item) item.balance = round2(item.balance - part.amount);
+          });
+        }
+        if (transfer > 0) {
+          const allocTransfer = Calc.allocatePayment(remaining.filter(x => x.balance > 0.004), transfer);
+          allocTransfer.parts.forEach(part => {
+            entries.push({ jobId: part.jobId, amount: part.amount, method: 'Transferencia' });
+          });
+        }
+      } else {
+        if (amount <= 0) { this.showToast('Escribe cuánto pagó', 'danger'); return; }
+        if (amount > this.payTotal + 0.004) { this.showToast('El abono es mayor que la deuda', 'danger'); return; }
+        if (this.guardClosed(date)) return;
+        const alloc = Calc.allocatePayment(this.payPending, amount);
+        entries = alloc.parts.map(part => ({ jobId: part.jobId, amount: part.amount, method }));
+      }
+      for (const entry of entries) {
+        const job = this.data.jobs.find(j => j.id === entry.jobId);
         if (job && date < job.date) { this.showToast('La fecha del pago no puede ser anterior al trabajo', 'danger'); return; }
       }
-      alloc.parts.forEach(part => {
-        const job = this.data.jobs.find(j => j.id === part.jobId);
+      entries.forEach(entry => {
+        const job = this.data.jobs.find(j => j.id === entry.jobId);
         this.ensurePayments(job);
-        job.payments.push({ id: newId('pay'), date, amount: part.amount, method });
+        job.payments.push({ id: newId('pay'), date, amount: entry.amount, method: entry.method });
       });
       this.saveToStorage({ successMessage: `Abono de ${money(this, amount)} guardado en la nube` });
       this.renderAll();
       if (round2(this.payTotal - amount) <= 0.004) this.closeModal('modalPayment');
-      else this.refreshPaymentModal(true);
+      else {
+        $('payCash').value = '';
+        $('payTransfer').value = '';
+        this.refreshPaymentModal(true);
+        this.onPayMethodChange();
+      }
     },
 
     ensurePayments(job) {

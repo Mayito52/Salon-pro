@@ -919,10 +919,23 @@
                   <input type="number" inputmode="decimal" step="0.01" min="0" id="jobPayAmount" class="form-control" placeholder="¿Cuánto pagó?">
                 </div>
                 <div class="form-group" id="jobPayMethodWrap">
-                  <select id="jobPayMethod" class="form-control">
-                    <option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option>
+                  <select id="jobPayMethod" class="form-control" onchange="app.onJobPayMethodChange()">
+                    <option>Efectivo</option><option>Transferencia</option><option value="Mixto">Mixto (Efectivo + Transferencia)</option><option>Tarjeta</option><option>Otro</option>
                   </select>
                 </div>
+              </div>
+              <div id="jobPayMixedWrap" class="hidden mt-2">
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="jobPayCash">Efectivo</label>
+                    <input type="number" inputmode="decimal" step="0.01" min="0" id="jobPayCash" class="form-control" placeholder="0.00" oninput="app.onJobPayMixedInput('cash')">
+                  </div>
+                  <div class="form-group">
+                    <label for="jobPayTransfer">Transferencia</label>
+                    <input type="number" inputmode="decimal" step="0.01" min="0" id="jobPayTransfer" class="form-control" placeholder="0.00" oninput="app.onJobPayMixedInput('transfer')">
+                  </div>
+                </div>
+                <p id="jobPayMixedHint" class="text-sm text-muted"></p>
               </div>
             </div>
             <div id="jobPayEdit" class="hidden">
@@ -1177,7 +1190,15 @@
             <div class="form-group"><label for="payDate">Fecha</label>
               <input type="date" id="payDate" class="form-control" required></div>
             <div class="form-group"><label for="payMethod">Método</label>
-              <select id="payMethod" class="form-control"><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option></select></div>
+              <select id="payMethod" class="form-control" onchange="app.onPayMethodChange()"><option>Efectivo</option><option>Transferencia</option><option value="Mixto">Mixto (Efectivo + Transferencia)</option><option>Tarjeta</option><option>Otro</option></select></div>
+          </div>
+          <div id="payMixedWrap" class="hidden">
+            <div class="form-grid">
+              <div class="form-group"><label for="payCash">Efectivo</label>
+                <input type="number" inputmode="decimal" step="0.01" min="0" id="payCash" class="form-control" placeholder="0.00" oninput="app.onPayMixedInput()"></div>
+              <div class="form-group"><label for="payTransfer">Transferencia</label>
+                <input type="number" inputmode="decimal" step="0.01" min="0" id="payTransfer" class="form-control" placeholder="0.00" oninput="app.onPayMixedInput()"></div>
+            </div>
           </div>
           <p id="payHint" class="text-sm text-muted"></p>
           <button type="submit" class="btn btn-primary" style="width:100%">Registrar pago</button>
